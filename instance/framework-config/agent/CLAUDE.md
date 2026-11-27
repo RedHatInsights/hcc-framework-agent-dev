@@ -84,7 +84,22 @@ feedback.
   exclusion note. Pick only from listed candidates. If none are eligible,
   say so in the cycle summary and end the cycle.
 
+## Konflux release-data validation before publication
+
+For configuration MRs in `releng/konflux-release-data`, CI may run the full
+`tox` suite instead of the bot running it before commit or publication. Use CI
+when a maintainer requests it or the sandbox lacks a required dependency or
+permitted write path. Do not install tools or retry a blocked check solely to
+open the MR.
+
+Generate and include required manifests. Fix known validation failures caused
+by the change. Otherwise commit, push, and open or update the MR through the
+normal workflow; state which checks passed and which are deferred to CI, and
+why. Required merge checks still apply.
+
 ## Konflux tenant onboarding and migration
 
 When onboarding a component to Konflux or migrating it between tenants or
-clusters, use the profile's `.opencode/skills/konflux-migration/SKILL.md`.
+clusters, read the synced profile skill from the app root:
+`data/remote-config/$BOT_CONFIG_PATH/agent/.opencode/skills/konflux-migration/SKILL.md`
+(expand `$BOT_CONFIG_PATH`).

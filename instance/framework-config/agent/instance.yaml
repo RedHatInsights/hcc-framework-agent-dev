@@ -28,6 +28,15 @@ sandbox:
     SLACK_WEBHOOK_URL: "${{ secret('hcc-framework-rehor', 'SLACK_WEBHOOK_URL') }}"
     SLACK_NOTIFY_MODE: daily_digest
     SLACK_DIGEST_HOUR: '11'
+  # Cypress binary download (npm postinstall fetches from download.cypress.io,
+  # which redirects to cdn.cypress.io). Granted directly by the dispatcher
+  # under AGENT_DISPATCHER_PUBLIC_EGRESS_ENABLED; this team owns the
+  # destination choice.
+  egress:
+    - host: download.cypress.io
+      port: 443
+    - host: cdn.cypress.io
+      port: 443
 preflights:
   - gh-pr-status
   - gl-mr-status

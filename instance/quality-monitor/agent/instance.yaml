@@ -19,6 +19,12 @@ sandbox:
     SLACK_WEBHOOK_URL: "${{ secret('hcc-framework-rehor', 'QUALITY_MONITOR_SLACK_WEBHOOK_URL') }}"
     SLACK_NOTIFY_MODE: daily_digest
     SLACK_DIGEST_HOUR: '11'
+  # Cypress binary download (see framework-config for rationale).
+  egress:
+    - host: download.cypress.io
+      port: 443
+    - host: cdn.cypress.io
+      port: 443
 preflights:
   - hcc-quality-jira-feedback
   - id: hcc-merged-pr-violations

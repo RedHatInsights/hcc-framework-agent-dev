@@ -5,6 +5,13 @@ image:
   tag: latest
 env:
   BOT_INSTANCE_ID: HCC UI Testing Agent
+# Cypress binary download (see framework-config for rationale).
+sandbox:
+  egress:
+    - host: download.cypress.io
+      port: 443
+    - host: cdn.cypress.io
+      port: 443
 preflights: []
 envs:
   - node

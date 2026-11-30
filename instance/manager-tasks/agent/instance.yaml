@@ -15,6 +15,12 @@ env:
 sandbox:
   env:
     SLACK_WEBHOOK_URL: "${{ secret('hcc-framework-rehor', 'MANAGER_TASKS_SLACK_WEBHOOK_URL') }}"
+  # Cypress binary download (see framework-config for rationale).
+  egress:
+    - host: download.cypress.io
+      port: 443
+    - host: cdn.cypress.io
+      port: 443
 preflights:
   - id: hcc-weekly-report
     with:

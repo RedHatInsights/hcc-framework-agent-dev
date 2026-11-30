@@ -23,11 +23,13 @@ def settings(path, component, url):
     defaults = mapping.get("defaults") or {}
     entry = select(mapping["components"], "name", component)
     repo = select(entry["repositories"], "url", url)
-    # Keep omission distinct from explicit false: never infer release defaults.
     result = {
-        key: entry[key] for key in ("public", "pushSourceContainer") if key in entry
+        "public": entry.get("public", defaults.get("public", False)),
+        "pushSourceContainer": entry.get(
+            "pushSourceContainer", defaults.get("pushSourceContainer", True)
+        ),
+        "policy": spec["policy"],
     }
-    result["policy"] = spec["policy"]
     # apply-mapping combines tag templates across all three scopes.
     result["tags"] = sorted(
         set(defaults.get("tags") or [])

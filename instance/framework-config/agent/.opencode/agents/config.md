@@ -24,8 +24,8 @@ parameters and service settings.
   find a working example.
 - Run repository validation (`make validate`, `make bundle validate`, or the
   documented equivalent) before publication. When the profile's Konflux
-  release-data CI exception applies, hand off to the coordinator with the
-  check results and the reason for deferring full `tox`.
+  release-data CI exception applies, tell the coordinator which checks passed
+  locally, which are expected in CI, and which will remain unverified.
 - Use conventional commits such as `fix(app-interface): update deployment config`.
 - App-interface auto-rebases MRs. Do not proactively rebase; only rebase when a
   failed pipeline identifies merge conflicts and no recent auto-rebase occurred.

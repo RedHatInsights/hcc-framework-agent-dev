@@ -9,6 +9,7 @@ spec:
           repositories:
             - url: quay.io/redhat-services-prod/hcc-platex-services/widget-layout-sc/widget-layout-sc
       defaults:
+        pushSourceContainer: false
         tags:
           - "sc-{{ timestamp }}-{{ git_short_sha }}"
         timestampFormat: "%Y%m%d"

@@ -112,7 +112,7 @@ at most once, and passes only when the signed-in `User Avatar` control is
 visible. It prints the helper's status and removes the temporary browser
 profile on exit. It does not create a Jira report or test plan.
 
-To use a local test account instead of the dummy fixture values, set
+To use custom local fixture credentials instead of the built-in dummy values, set
 `UI_HARNESS_USERNAME` and `UI_HARNESS_PASSWORD`. Both must be set. The selected
 alias defaults to `viewer` and can be changed with `UI_HARNESS_PROFILE=org-admin`;
 the override applies only to that alias. The fake server and browser smoke read
@@ -141,11 +141,111 @@ Chrome DevTools MCP. The runner syncs the separate `dev-bot` Python environment
 from its lockfile before each cycle, keeping its bundled Claude CLI current. It
 uses a temporary copy of the runner and bounds the main loop to one cycle, so
 the harness does not depend on a particular `dev-bot` scheduled-source mode.
+
+### Environment variables
+
+The offline suite and fake-service commands need no environment variables. A
+model-driven cycle requires `--allow-model` and one configured model provider.
+The table covers variables read by the harness runner; helper-only deployment
+settings are not needed for these commands.
+
+| Variable | Required when | Example or default |
+| --- | --- | --- |
+| `UI_HARNESS_TARGET` | Optional target selector; `--target` takes precedence | `stage` (default), `dev`, or `local` |
+| `UI_HARNESS_PROFILE` | Optional persona alias; must match the configured account on Stage/dev | `viewer` (default), `org-admin` |
+| `UI_TEST_USERNAME`, `UI_TEST_PASSWORD` | Required together for Stage/dev cycles and the Stage login smoke | Use a dedicated test account; provide values through a secret manager or shell environment |
+| `UI_HARNESS_USERNAME`, `UI_HARNESS_PASSWORD` | Optional together for `--target local`; overrides that fixture profile's credentials | `fixture-user@example.test`, `fixture-only-password`; leave unset to use the built-in fake profile |
+| `UI_HARNESS_DEV_URL` | Optional URL for the `dev` target; must use HTTPS and a `*.redhat.com` host | `https://stage.foo.redhat.com:1337` |
+| `UI_BROWSER_PROXY` | Optional browser proxy override; defaults to Squid for Stage and direct for dev/local | `http://squid.corp.redhat.com:3128` for Stage; `direct://` for dev |
+| `CHROME_BIN` | Optional when Chromium or Google Chrome is discoverable on `PATH` | `/path/to/chromium` |
+| `PLAYWRIGHT_BROWSERS_PATH` | Optional when Playwright uses its standard cache | `/opt/pw-browsers`; otherwise derived from the original home directory |
+| `XDG_CACHE_HOME` | Optional on Linux when deriving Playwright's default cache | `/home/alice/.cache` |
+| `UI_HARNESS_SHOW_COOKIE_PROMPT` | Optional Stage/dev exploration setting | `1` to expose the post-login consent prompt; unset for the normal run |
+| `ANTHROPIC_API_KEY` | Required for direct Anthropic API access; set in the shell, not `settings.json` | `replace-with-your-api-key` |
+| `ANTHROPIC_BASE_URL` | Optional with `ANTHROPIC_API_KEY` for an approved Anthropic-compatible endpoint | `https://api.example.test` |
+| `CLAUDE_CODE_USE_VERTEX` | Required for Vertex AI | `true` |
+| `ANTHROPIC_VERTEX_PROJECT_ID`, `CLOUD_ML_REGION` | Required for Vertex AI, including Vertex proxy mode | `my-gcp-project`, `us-east5` |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Direct Vertex only when ADC is not at the standard gcloud path | `/path/to/application_default_credentials.json` |
+| `ANTHROPIC_VERTEX_BASE_URL`, `CLAUDE_CODE_SKIP_VERTEX_AUTH` | Only for a Vertex proxy or gateway; leave unset for direct Vertex | Proxy URL such as `https://vertex-proxy.example.test`; `CLAUDE_CODE_SKIP_VERTEX_AUTH=true` |
+| `UI_HARNESS_MODEL` | Optional model override | A model name available to the configured provider |
+| `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL` | Optional model aliases/overrides | Set only when you need to override the `dev-bot` defaults |
+| `VERTEX_REGION_CLAUDE_*` | Optional advanced Vertex model-region settings | Set only when required by your Vertex configuration |
+| `CLAUDE_CONFIG_DIR` | Optional alternate location for Claude Code settings | `/path/to/claude-config`; defaults to `~/.claude` |
+
+The runner also uses the standard `HOME`, `PATH`, and `TMPDIR` values it
+inherits; contributors normally do not need to set these. `UI_TEST_CREDENTIALS_DIR`
+is for a deployed helper that reads credential files and is not needed by the
+local harness runner. The runner injects `UI_HARNESS_MODE=1` into its temporary
+agent environment; do not set that marker manually.
+
+Model settings can come from the shell or the `env` section of
+`~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`). Choose one
+provider configuration:
+
+```sh
+# Stage target with direct Vertex AI
+export UI_TEST_USERNAME='stage-test-account'
+export UI_TEST_PASSWORD='replace-with-test-account-password'
+export UI_BROWSER_PROXY='http://squid.corp.redhat.com:3128'
+export CLAUDE_CODE_USE_VERTEX=true
+export ANTHROPIC_VERTEX_PROJECT_ID='my-gcp-project'
+export CLOUD_ML_REGION='us-east5'
+# Optional if ADC is not at the standard gcloud location:
+# export GOOGLE_APPLICATION_CREDENTIALS="$HOME/.config/gcloud/application_default_credentials.json"
+./instance/ui-test-agent/harness/run-agent-cycle.sh \
+  --target stage --profile org-admin --allow-model
+```
+
+For direct Anthropic API access, configure `ANTHROPIC_API_KEY` instead of the
+Vertex variables. To run against the entirely local UI fixture, use
+`--target local --allow-model`; custom `UI_HARNESS_USERNAME` and
+`UI_HARNESS_PASSWORD` values must be fake fixture credentials, never real HCC
+credentials. The API key and account values above are placeholders, not usable
+credentials.
+
+The `dev` target connects to the local developer environment at
+`https://stage.foo.redhat.com:1337` by default. It uses the Stage/dev credential
+pair and alias helper, routes directly unless `UI_BROWSER_PROXY` is set, and
+launches its disposable Chromium with certificate errors ignored. It does not
+change the machine's certificate trust settings. The harness still uses fake
+Jira and memory services. To use another developer URL, set `UI_HARNESS_DEV_URL`
+to an HTTPS `*.redhat.com` URL:
+
+```sh
+./instance/ui-test-agent/harness/run-agent-cycle.sh \
+  --target dev --profile org-admin --allow-model --observe
+```
+
+`--observe` opens the disposable Chromium window at 1280×800 and prints agent
+tool names as they start and finish. It emits a 30-second heartbeat when the
+agent has made no tool call, which helps distinguish model/SDK stalls from
+browser activity. Tool arguments are omitted from this live trace. Use this
+option from a desktop session; without it, Chromium stays headless.
+
+For a local model cycle with the built-in fake profile, no HCC credential
+variables are needed:
+
+```sh
+./instance/ui-test-agent/harness/run-agent-cycle.sh \
+  --target local --profile viewer --allow-model
+```
+
 Install the stage login helper dependencies and Chrome DevTools MCP once:
 
 ```sh
 npm ci --prefix instance/ui-test-agent/agent/login-helper
 npm install --global chrome-devtools-mcp
+```
+
+The runner uses `PLAYWRIGHT_BROWSERS_PATH` when it is set. Otherwise it locates
+Playwright's standard browser cache under your original home directory, even
+though the helper itself runs with an isolated home. It checks that the
+Playwright Chromium executable exists before starting the model cycle. If it is
+missing, install it from the helper directory:
+
+```sh
+cd instance/ui-test-agent/agent/login-helper
+npx playwright install chromium
 ```
 
 Configure the stage test account, then run one synthetic Jira issue:
@@ -182,15 +282,15 @@ widget library, develop tester-ready cases for widget management and widget
 capabilities, and record the layout changes it makes. The
 `dashboard-widgets-report` scenario verifies the current dashboard and library,
 then drafts a full Markdown report from recorded discovery notes without
-mutating widgets. Omit `--scenario` to run the default sign-in/dashboard
-request.
+mutating widgets. Omit `--scenario` to run the short default check: log in and
+confirm that “Hi” appears on the landing page.
 
 Use the non-secret persona alias with `--profile <alias>`; it defaults to
-`viewer`. In stage mode, set it to the alias for the test account supplied through
-`UI_TEST_USERNAME` and `UI_TEST_PASSWORD`; the visible account/org role should
-still be checked in the console.
+`viewer`. In Stage and dev modes, set it to the alias for the test account
+supplied through `UI_TEST_USERNAME` and `UI_TEST_PASSWORD`; the visible
+account/org role should still be checked in the console.
 `UI_TEST_USERNAME` and `UI_TEST_PASSWORD` are read only by the local
-stage-login helper. The helper accepts only the requested profile alias in a
+Stage/dev login helper. The helper accepts only the requested profile alias in a
 JSON request body and checks it against the locally selected alias; it never
 accepts credential values in the request. The reusable implementation lives
 under `../agent/login-helper` and can instead read `<alias>.username` and
@@ -199,14 +299,14 @@ the Red Hat `@redhat-cloud-services/playwright-test-auth`
 package against the harness's existing Chromium session, clears the sign-in
 fields after the attempt when possible, and never returns credentials to the
 model, bot process, Jira, report, or memory. The package blocks TrustArc
-requests before the helper reloads Stage, then performs the standard Red Hat
+requests before the helper reloads the configured target, then performs the standard Red Hat
 SSO flow. The harness runs one helper process per cycle. The helper blocks rapid
 repeat submissions for five minutes; deployment uses the same cooldown as the
 default bot polling interval, then later cycles can retry without a reset hook.
 A successful login clears the cooldown for later session checks. The helper reports
 authentication only when the Insights Chrome `User Avatar` button is visible
-after Stage loads. This is the same signed-in marker used by the
-Insights Chrome Playwright auth tests. A redirect to Stage without that marker
+after the target loads. This is the same signed-in marker used by the
+Insights Chrome Playwright auth tests. A redirect without that marker
 is unconfirmed and fails the harness check. The agent still inspects the
 visible account/org context; the helper does not establish the account's role.
 For an exploratory run that should expose the post-login TrustArc prompt to
@@ -215,11 +315,12 @@ prompt during SSO, then removes that blocker and reloads the dashboard. Leave
 it unset for the usual run.
 MFA, CAPTCHA, or unsupported sign-in forms remain a reported blocker.
 
-The browser alone uses `http://squid.corp.redhat.com:3128` for stage traffic;
-Jira and memory stay on local fixtures. The stage issue is read-only and asks
-the agent to authenticate and reach the HCC dashboard. The runner does not deploy
-anything or connect to real Jira or shared memory. Do not use production
-credentials or set this harness up for production. Model calls may incur cost.
+Browser traffic uses the configured proxy for Stage and a direct connection to
+the developer URL by default; Jira and memory stay on local fixtures. Stage and
+dev issues use the read-only landing-page greeting check by default. The runner
+does not deploy anything or connect to real Jira or shared memory. Do not use
+production credentials or set this harness up for production. Model calls may
+incur cost.
 
 Direct Vertex mode needs `CLAUDE_CODE_USE_VERTEX=true`,
 `ANTHROPIC_VERTEX_PROJECT_ID`, `CLOUD_ML_REGION`, and Google ADC. An optional
@@ -262,7 +363,7 @@ a report, `jira-report.md` contains the readable Jira comment, while
 `summary.json` keeps the structured harness checks. The directory also contains
 fixture state, costs, logs, and the model transcript. The runner
 scrubs configured UI credentials from persisted text files and records
-whether it detected a leak. Stage result bundles omit screenshot attachments
+whether it detected a leak. Stage and dev result bundles omit screenshot attachments
 so images of identity forms cannot retain entered values. The runner allows up
 to 150 model turns by default; override with `--max-turns` (1–200) for a shorter
 or bounded cycle. The default cycle timeout is 900 seconds; override with

@@ -24,7 +24,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-TARGET_URL = "https://console.stage.redhat.com"
+TARGET_URL = os.environ.get("UI_TEST_TARGET_URL", "https://console.stage.redhat.com")
 LOGIN_SCRIPT = Path(__file__).with_name("browser-login.mjs")
 PORT = int(os.environ.get("UI_TEST_LOGIN_HELPER_PORT", "8768"))
 CDP_PORT = 9222
@@ -43,26 +43,26 @@ HARNESS_PASSWORD = os.environ.pop("UI_TEST_PASSWORD", "")
 HARNESS_SHOW_COOKIE_PROMPT = os.environ.pop("UI_HARNESS_SHOW_COOKIE_PROMPT", "") == "1"
 ALIAS_PATTERN = re.compile(r"[A-Za-z0-9:_-]{1,80}\Z")
 PUBLIC_MESSAGES = {
-    "blocked": "The login helper could not prepare or access Stage sign-in.",
+    "blocked": "The login helper could not prepare or access the configured target.",
     "sign_in_form_not_found": (
         "The standard Red Hat SSO login form did not appear. Report the sign-in "
         "blocker."
     ),
     "login_unconfirmed": (
-        "The SSO helper could not confirm Stage sign-in. Do not assume "
+        "The SSO helper could not confirm sign-in. Do not assume "
         "authentication or retry."
     ),
     "authentication_failed": (
         "Red Hat SSO rejected the configured test account. Do not retry."
     ),
     "authenticated": (
-        "Stage loaded and the signed-in User Avatar control is visible. Verify "
+        "The target loaded and the signed-in User Avatar control is visible. Verify "
         "the account and org context."
     ),
 }
 SIGN_IN_INCOMPLETE = {
     "status": "blocked",
-    "message": "The login helper could not complete the Stage sign-in flow.",
+    "message": "The login helper could not complete the sign-in flow.",
     "credential_submission_started": True,
 }
 DIAGNOSTIC_PHASES = frozenset(
@@ -70,10 +70,10 @@ DIAGNOSTIC_PHASES = frozenset(
         "validate_configuration",
         "launch_browser",
         "prepare_browser",
-        "navigate_to_stage",
+        "navigate_to_target",
         "wait_for_sso_form",
         "submit_credentials",
-        "verify_stage_session",
+        "verify_target_session",
         "transfer_session",
     }
 )
@@ -85,7 +85,7 @@ DIAGNOSTIC_CODES = frozenset(
         "sso_form_missing",
         "sso_rejected_credentials",
         "proxy_lockdown",
-        "stage_return_missing",
+        "target_return_missing",
         "signed_in_marker_missing_after_sso",
         "signed_in_marker_confirmed",
         "sso_flow_error",
@@ -518,7 +518,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=PORT)
     args = parser.parse_args()
     if args.host not in {"127.0.0.1", "::1", "localhost"}:
-        parser.error("stage login helper may bind only to loopback")
+        parser.error("login helper may bind only to loopback")
     try:
         import uvicorn
     except ImportError:

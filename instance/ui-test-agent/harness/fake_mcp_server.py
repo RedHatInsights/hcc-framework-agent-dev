@@ -293,9 +293,13 @@ def _fixture_issue() -> dict:
     profile_alias = os.environ.get("UI_HARNESS_PROFILE", "viewer")
     target_mode = os.environ.get("UI_HARNESS_TARGET", "local")
     scenario = os.environ.get("UI_HARNESS_SCENARIO", "auth-dashboard")
-    if target_mode == "stage":
-        environment = "stage"
-        target_url = "https://console.stage.redhat.com"
+    if target_mode in {"stage", "dev"}:
+        environment = target_mode
+        target_url = (
+            os.environ.get("UI_HARNESS_DEV_URL", "https://stage.foo.redhat.com:1337")
+            if target_mode == "dev"
+            else "https://console.stage.redhat.com"
+        )
         application = "Hybrid Cloud Console"
         scenario_key = scenario
     else:

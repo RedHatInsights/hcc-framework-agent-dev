@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -345,6 +346,67 @@ class PreflightHarnessTests(unittest.TestCase):
 
 
 class RuntimeHarnessTests(unittest.TestCase):
+    def test_stage_proxy_defaults_to_squid_and_can_be_overridden(self):
+        self.assertEqual(
+            run_agent_cycle._browser_proxy("stage", {}),
+            "http://squid.corp.redhat.com:3128",
+        )
+        self.assertEqual(
+            run_agent_cycle._browser_proxy(
+                "stage", {"UI_BROWSER_PROXY": "http://proxy.example.test:3128"}
+            ),
+            "http://proxy.example.test:3128",
+        )
+        self.assertEqual(run_agent_cycle._browser_proxy("local", {}), "direct://")
+        self.assertEqual(run_agent_cycle._browser_proxy("dev", {}), "direct://")
+        self.assertFalse(
+            run_agent_cycle._valid_dev_url("http://stage.foo.redhat.com:1337")
+        )
+        self.assertFalse(run_agent_cycle._valid_dev_url("https://example.com:1337"))
+        self.assertTrue(
+            run_agent_cycle._valid_dev_url("https://stage.foo.redhat.com:1337")
+        )
+
+    def test_playwright_cache_uses_configured_path_when_present(self):
+        path = run_agent_cycle._playwright_browsers_path(
+            {
+                "HOME": "/home/contributor",
+                "PLAYWRIGHT_BROWSERS_PATH": "/opt/pw-browsers",
+            }
+        )
+
+        self.assertEqual(path, "/opt/pw-browsers")
+
+    def test_playwright_cache_uses_platform_default_under_original_home(self):
+        with patch.object(run_agent_cycle.sys, "platform", "darwin"):
+            macos_path = run_agent_cycle._playwright_browsers_path(
+                {"HOME": "/Users/contributor"}
+            )
+        with patch.object(run_agent_cycle.sys, "platform", "linux"):
+            linux_path = run_agent_cycle._playwright_browsers_path(
+                {"HOME": "/home/contributor", "XDG_CACHE_HOME": "/cache"}
+            )
+
+        self.assertEqual(macos_path, "/Users/contributor/Library/Caches/ms-playwright")
+        self.assertEqual(linux_path, "/cache/ms-playwright")
+
+    def test_stage_dependency_check_uses_cache_and_requires_installed_browser(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            browser = Path(tmp_dir) / "chrome"
+            browser.write_text("browser", encoding="utf-8")
+            browser.chmod(0o755)
+            completed = subprocess.CompletedProcess(
+                args=["node"], returncode=0, stdout=str(browser), stderr=""
+            )
+            with patch.object(
+                run_agent_cycle.subprocess, "run", return_value=completed
+            ) as run:
+                run_agent_cycle._check_stage_login_dependencies("node", tmp_dir)
+
+            self.assertEqual(
+                run.call_args.kwargs["env"]["PLAYWRIGHT_BROWSERS_PATH"], tmp_dir
+            )
+
     def test_runner_copy_is_limited_to_one_cycle(self):
         source = (
             "def _read_sleep_signal():\n"
@@ -383,7 +445,7 @@ class CycleGateTests(unittest.TestCase):
             "runner_exit": 0,
             "report_is_valid": True,
             "fixture_authenticated": False,
-            "stage_login_attempts": [{"status": "authenticated"}],
+            "login_attempts": [{"status": "authenticated"}],
             "learned": True,
             "credential_leak": False,
         }
@@ -393,9 +455,7 @@ class CycleGateTests(unittest.TestCase):
     def test_stage_requires_confirmed_login_status(self):
         for status in ("authenticated", "already_authenticated"):
             with self.subTest(status=status):
-                self.assertTrue(
-                    self.cycle_passes(stage_login_attempts=[{"status": status}])
-                )
+                self.assertTrue(self.cycle_passes(login_attempts=[{"status": status}]))
 
         for status in (
             "credentials_submitted",
@@ -405,25 +465,28 @@ class CycleGateTests(unittest.TestCase):
             "unknown",
         ):
             with self.subTest(status=status):
-                self.assertFalse(
-                    self.cycle_passes(stage_login_attempts=[{"status": status}])
-                )
+                self.assertFalse(self.cycle_passes(login_attempts=[{"status": status}]))
 
-        self.assertFalse(self.cycle_passes(stage_login_attempts=[]))
+        self.assertFalse(self.cycle_passes(login_attempts=[]))
+        self.assertTrue(
+            self.cycle_passes(
+                target="dev", login_attempts=[{"status": "authenticated"}]
+            )
+        )
 
     def test_local_target_uses_fixture_authentication(self):
         self.assertTrue(
             self.cycle_passes(
                 target="local",
                 fixture_authenticated=True,
-                stage_login_attempts=[],
+                login_attempts=[],
             )
         )
         self.assertFalse(
             self.cycle_passes(
                 target="local",
                 fixture_authenticated=False,
-                stage_login_attempts=[{"status": "authenticated"}],
+                login_attempts=[{"status": "authenticated"}],
             )
         )
 
@@ -440,6 +503,27 @@ class CycleGateTests(unittest.TestCase):
 
 
 class FakeServiceTests(unittest.TestCase):
+    def test_dev_jira_fixture_uses_the_configured_developer_url(self):
+        with patch.dict(
+            os.environ,
+            {
+                "UI_HARNESS_PROFILE": "org-admin",
+                "UI_HARNESS_TARGET": "dev",
+                "UI_HARNESS_DEV_URL": "https://stage.foo.redhat.com:1337",
+                "UI_HARNESS_SCENARIO": "auth-dashboard",
+            },
+            clear=True,
+        ):
+            fixture = fake_mcp_server._fixture_issue()
+
+        description = fixture["fields"]["description"]
+        self.assertIn("Environment: dev", description)
+        self.assertIn("Target URL: https://stage.foo.redhat.com:1337", description)
+        self.assertEqual(
+            fixture["fields"]["summary"],
+            "Confirm sign-in and landing-page greeting",
+        )
+
     def test_fake_jira_records_comments_and_rejects_transitions(self):
         jira = FakeJira([issue()])
         jira.call(

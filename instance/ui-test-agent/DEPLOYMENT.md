@@ -14,6 +14,10 @@ local storage into the agent browser. The agent calls `POST /sign-in` through
 the already permitted `Bash` tool and passes only a configured profile alias.
 The helper exposes no MCP tool and needs no Service or Route.
 
+`setup.sh` installs the Chromium revision required by the helper's pinned
+Playwright package into `/opt/pw-browsers`. Keep that install when updating the
+helper dependency; the shared browser preset may install a different revision.
+
 An HCC-owned bot wrapper waits for the helper health check before starting the
 shared bot entrypoint. When that entrypoint starts its browser preset, it sees
 the sidecar's existing Chromium session and does not launch a second browser.

@@ -12,10 +12,12 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import URLError
+from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 HARNESS_DIR = Path(__file__).resolve().parent
@@ -25,8 +27,10 @@ INSTANCE_AGENT_DIR = REPO_ROOT / "instance" / "ui-test-agent" / "agent"
 LOGIN_HELPER_DIR = INSTANCE_AGENT_DIR / "login-helper"
 INSTANCE_ID = "ui-test-harness"
 LABEL = "ui-test"
+DEFAULT_DEV_URL = "https://stage.foo.redhat.com:1337"
 TARGET_URLS = {
     "stage": "https://console.stage.redhat.com",
+    "dev": os.environ.get("UI_HARNESS_DEV_URL", DEFAULT_DEV_URL),
     "local": "http://127.0.0.1:8765",
 }
 PORTS = {
@@ -37,6 +41,7 @@ PORTS = {
     "chrome": 9222,
     "metrics": 9091,
 }
+DEFAULT_STAGE_BROWSER_PROXY = "http://squid.corp.redhat.com:3128"
 MODEL_ENV_VARS = (
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_BASE_URL",
@@ -278,17 +283,59 @@ def _find_chromium() -> str:
     )
 
 
-def _check_stage_login_dependencies(node: str) -> None:
-    """Fail before starting a model cycle if the local SSO packages are absent."""
+def _browser_proxy(target: str, parent: dict[str, str]) -> str:
+    configured = parent.get("UI_BROWSER_PROXY", "").strip()
+    if configured:
+        return configured
+    if target == "stage":
+        return DEFAULT_STAGE_BROWSER_PROXY
+    return "direct://"
+
+
+def _valid_dev_url(value: str) -> bool:
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname or ""
+        _ = parsed.port
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https"
+        and (hostname == "redhat.com" or hostname.endswith(".redhat.com"))
+        and parsed.username is None
+        and parsed.password is None
+    )
+
+
+def _playwright_browsers_path(parent: dict[str, str]) -> str:
+    """Return the configured or platform-default Playwright browser cache."""
+    configured = parent.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
+    if configured:
+        return configured
+
+    home = Path(parent.get("HOME") or Path.home()).expanduser()
+    if sys.platform == "darwin":
+        cache = home / "Library" / "Caches"
+    elif sys.platform == "win32":
+        cache = Path(parent.get("LOCALAPPDATA") or home / "AppData" / "Local")
+    else:
+        cache = Path(parent.get("XDG_CACHE_HOME") or home / ".cache").expanduser()
+    return str(cache / "ms-playwright")
+
+
+def _check_stage_login_dependencies(node: str, browsers_path: str) -> None:
+    """Check the SSO packages and the Chromium binary before a model cycle."""
     check = subprocess.run(
         [
             node,
             "--input-type=module",
             "-e",
-            "await import('playwright'); "
-            "await import('@redhat-cloud-services/playwright-test-auth')",
+            "const { chromium } = await import('playwright'); "
+            "await import('@redhat-cloud-services/playwright-test-auth'); "
+            "process.stdout.write(chromium.executablePath());",
         ],
         cwd=LOGIN_HELPER_DIR,
+        env={**os.environ, "PLAYWRIGHT_BROWSERS_PATH": browsers_path},
         capture_output=True,
         text=True,
     )
@@ -296,6 +343,14 @@ def _check_stage_login_dependencies(node: str) -> None:
         raise RuntimeError(
             "Stage login helper dependencies are missing or failed to load. "
             "Run `npm ci --prefix instance/ui-test-agent/agent/login-helper` from the repository root."
+        )
+    browser = Path(check.stdout.strip())
+    if not browser.is_file() or not os.access(browser, os.X_OK):
+        raise RuntimeError(
+            "Playwright Chromium is missing from its browser cache. Run "
+            "`npx playwright install chromium` from "
+            "instance/ui-test-agent/agent/login-helper, or set "
+            "PLAYWRIGHT_BROWSERS_PATH to the installed browser cache."
         )
 
 
@@ -367,6 +422,11 @@ def _write_runtime(
     profile = config_repo / "ui-test-agent"
     profile.mkdir(parents=True)
     shutil.copytree(INSTANCE_AGENT_DIR, profile / "agent")
+    if target == "dev":
+        targets_path = profile / "agent" / "targets.json"
+        targets = json.loads(targets_path.read_text(encoding="utf-8"))
+        targets["default_urls"]["dev"] = TARGET_URLS["dev"]
+        targets_path.write_text(json.dumps(targets, indent=2) + "\n", encoding="utf-8")
     git = shutil.which("git")
     if not git:
         raise RuntimeError("git is required to create the disposable config overlay")
@@ -460,6 +520,60 @@ def _stop(processes: list[subprocess.Popen]):
                 process.wait(timeout=2)
 
 
+def _observe_agent_log(path: Path, stop: threading.Event) -> None:
+    """Show safe tool names and cycle milestones while a visible run is active."""
+    started = time.monotonic()
+    next_heartbeat = started + 30
+    with path.open("r", encoding="utf-8") as log:
+        while True:
+            line = log.readline()
+            if line:
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                logger = record.get("logger")
+                message = record.get("message", "")
+                if logger == "bot.agent" and message.startswith("[tool] "):
+                    action = message.removeprefix("[tool] ")
+                    completed = " completed in " in action
+                    action = re.sub(r" completed in \d+ms$", "", action)
+                    action = action.split(" (", 1)[0]
+                    if action.startswith("Bash:"):
+                        action = "Bash"
+                    else:
+                        for tool_name in ("Read", "Write", "Edit", "Glob", "Grep"):
+                            if action.startswith(f"{tool_name}:"):
+                                action = tool_name
+                                break
+                    print(
+                        f"[observe] Tool {'completed' if completed else 'started'}: {action}",
+                        flush=True,
+                    )
+                elif logger == "bot.run" and message.startswith(
+                    "Running agent cycle with model "
+                ):
+                    print("[observe] Agent model call started", flush=True)
+                elif logger == "bot.run" and (
+                    "Cycle timed out" in message
+                    or "Cycle produced no result" in message
+                ):
+                    print(f"[observe] {message}", flush=True)
+                continue
+            if stop.is_set():
+                break
+
+            now = time.monotonic()
+            if now >= next_heartbeat:
+                elapsed = int(now - started)
+                print(
+                    f"[observe] No new agent tool event; waiting ({elapsed}s elapsed)",
+                    flush=True,
+                )
+                next_heartbeat = now + 30
+            stop.wait(0.25)
+
+
 def _redact(value, secrets: list[str]):
     if isinstance(value, str):
         for secret in secrets:
@@ -482,7 +596,7 @@ def _capture_state(artifacts: Path, secrets: list[str], target: str) -> dict:
     if target == "local":
         endpoints["hcc"] = "http://127.0.0.1:8765/__harness/state"
     else:
-        endpoints["stage_login"] = "http://127.0.0.1:8768/__harness/state"
+        endpoints["login_helper"] = "http://127.0.0.1:8768/__harness/state"
     for name, url in endpoints.items():
         try:
             state[name] = _http_json(url)
@@ -515,8 +629,8 @@ def _sanitize_artifacts(artifacts: Path, secrets: list[str]) -> bool:
     return leaked
 
 
-def _remove_stage_screenshots(artifacts: Path) -> None:
-    """Avoid retaining images that may contain entered identity values."""
+def _remove_authenticated_target_screenshots(artifacts: Path) -> None:
+    """Avoid retaining screenshots that may contain entered identity values."""
     for path in artifacts.rglob("*"):
         if path.is_file() and path.suffix.lower() in {
             ".png",
@@ -546,7 +660,7 @@ def _extract_report(jira_state: dict) -> tuple[list[dict], str | None]:
     return reports, readiness
 
 
-def _stage_login_authenticated(attempts: list[dict]) -> bool:
+def _login_authenticated(attempts: list[dict]) -> bool:
     return any(
         attempt.get("status") in {"authenticated", "already_authenticated"}
         for attempt in attempts
@@ -559,14 +673,14 @@ def _cycle_passed(
     runner_exit: int,
     report_is_valid: bool,
     fixture_authenticated: bool,
-    stage_login_attempts: list[dict],
+    login_attempts: list[dict],
     learned: bool,
     credential_leak: bool,
 ) -> bool:
     authenticated = (
         fixture_authenticated
         if target == "local"
-        else _stage_login_authenticated(stage_login_attempts)
+        else _login_authenticated(login_attempts)
     )
     return (
         runner_exit == 0
@@ -611,7 +725,10 @@ def main():
         "--target",
         choices=tuple(TARGET_URLS),
         default=os.environ.get("UI_HARNESS_TARGET", "stage"),
-        help="UI target mode (default: stage; choose local for the loopback fixture)",
+        help=(
+            "UI target mode (default: stage; choose dev for the local developer "
+            "URL or local for the loopback fixture)"
+        ),
     )
     parser.add_argument(
         "--profile", default=os.environ.get("UI_HARNESS_PROFILE", "viewer")
@@ -624,6 +741,11 @@ def main():
     )
     parser.add_argument("--max-turns", type=int, default=150)
     parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument(
+        "--observe",
+        action="store_true",
+        help="Show Chromium and stream agent tool names while the cycle runs",
+    )
     args = parser.parse_args()
     if not args.allow_model:
         parser.error("pass --allow-model to explicitly enable the model call")
@@ -633,13 +755,18 @@ def main():
         parser.error("--timeout must be at least 60 seconds")
     if args.target == "local" and args.profile not in {"viewer", "org-admin"}:
         parser.error("local target profile must be viewer or org-admin")
-    if args.target == "stage" and not re.fullmatch(
+    if args.target in {"stage", "dev"} and not re.fullmatch(
         r"[A-Za-z0-9:_-]{1,80}", args.profile
     ):
-        parser.error("stage --profile must be a non-secret profile alias")
+        parser.error("--profile must be a non-secret alias for Stage/dev targets")
 
     parent_env = dict(os.environ)
-    if args.target == "stage":
+    ui_browser_proxy = _browser_proxy(args.target, parent_env)
+    if args.target == "dev" and not _valid_dev_url(TARGET_URLS["dev"]):
+        parser.error("UI_HARNESS_DEV_URL must be an HTTPS URL on a *.redhat.com host")
+    if args.target in {"stage", "dev"}:
+        if not ui_browser_proxy:
+            parser.error("UI_BROWSER_PROXY must identify a browser proxy")
         username = parent_env.get("UI_TEST_USERNAME", "")
         password = parent_env.get("UI_TEST_PASSWORD", "")
         missing_credentials = [
@@ -652,16 +779,17 @@ def main():
         ]
         if missing_credentials:
             parser.error(
-                "stage mode is missing or has an empty value for: "
+                f"{args.target} mode is missing or has an empty value for: "
                 + ", ".join(missing_credentials)
             )
         secrets = [username, password]
         node = shutil.which("node")
         if node is None:
             parser.error(
-                "stage mode requires Node.js 22+ for the local credential helper"
+                f"{args.target} mode requires Node.js 22+ for the local credential helper"
             )
-        _check_stage_login_dependencies(node)
+        playwright_browsers_path = _playwright_browsers_path(parent_env)
+        _check_stage_login_dependencies(node, playwright_browsers_path)
     else:
         username = parent_env.get("UI_HARNESS_USERNAME", "")
         password = parent_env.get("UI_HARNESS_PASSWORD", "")
@@ -733,6 +861,8 @@ def main():
                 service_env["UI_HARNESS_PROFILE"] = args.profile
                 service_env["UI_HARNESS_TARGET"] = args.target
                 service_env["UI_HARNESS_SCENARIO"] = args.scenario
+                if args.target == "dev":
+                    service_env["UI_HARNESS_DEV_URL"] = TARGET_URLS["dev"]
             process, log = _start(
                 service,
                 [
@@ -762,16 +892,15 @@ def main():
         }
         chrome_log = (artifacts / "chromium.log").open("w", encoding="utf-8")
         log_handles.append(chrome_log)
-        chrome_proxy = (
-            "http://squid.corp.redhat.com:3128"
-            if args.target == "stage"
-            else "direct://"
-        )
+        chrome_proxy = ui_browser_proxy
         chrome_target = TARGET_URLS[args.target]
-        chrome = subprocess.Popen(
+        chrome_command = [chromium]
+        if args.observe:
+            chrome_command.extend(["--start-maximized", "--window-size=1280,800"])
+        else:
+            chrome_command.append("--headless=new")
+        chrome_command.extend(
             [
-                chromium,
-                "--headless=new",
                 "--no-sandbox",
                 "--disable-gpu",
                 "--no-first-run",
@@ -785,8 +914,13 @@ def main():
                 "--remote-debugging-port=9222",
                 "--remote-allow-origins=*",
                 f"--user-data-dir={workspace / 'chromium-profile'}",
-                chrome_target,
-            ],
+            ]
+        )
+        if args.target == "dev":
+            chrome_command.append("--ignore-certificate-errors")
+        chrome_command.append(chrome_target)
+        chrome = subprocess.Popen(
+            chrome_command,
             cwd=workspace,
             env=browser_env,
             stdout=chrome_log,
@@ -795,19 +929,31 @@ def main():
         )
         processes.append(chrome)
         _wait_for_http("http://127.0.0.1:9222/json/version", chrome, "Chromium")
+        if args.observe:
+            print(
+                f"Observe mode: Chromium is visible at {chrome_target}; "
+                "agent tool names will appear here.",
+                flush=True,
+            )
 
-        if args.target == "stage":
+        if args.target in {"stage", "dev"}:
             login_env = {
                 **base_env,
                 "UI_HARNESS_PROFILE": args.profile,
                 "UI_TEST_USERNAME": username,
                 "UI_TEST_PASSWORD": password,
+                "UI_TEST_TARGET_URL": chrome_target,
+                "UI_HARNESS_MODE": "1",
+                "UI_HARNESS_TARGET": args.target,
+                "UI_HARNESS_DEV_URL": TARGET_URLS["dev"],
                 "UI_HARNESS_SHOW_COOKIE_PROMPT": parent_env.get(
                     "UI_HARNESS_SHOW_COOKIE_PROMPT", ""
                 ),
+                "UI_BROWSER_PROXY": ui_browser_proxy,
+                "PLAYWRIGHT_BROWSERS_PATH": playwright_browsers_path,
             }
             login, log = _start(
-                "stage-login",
+                "login-helper",
                 [str(python), str(LOGIN_HELPER_DIR / "server.py")],
                 REPO_ROOT,
                 login_env,
@@ -816,7 +962,9 @@ def main():
             processes.append(login)
             log_handles.append(log)
             _wait_for_http(
-                "http://127.0.0.1:8768/__harness/state", login, "stage login helper"
+                "http://127.0.0.1:8768/health",
+                login,
+                f"{args.target} login helper",
             )
 
         bot_env = {
@@ -826,13 +974,16 @@ def main():
             "BOT_CONFIG_PATH": "ui-test-agent",
             "BOT_LABEL": LABEL,
             "BOT_INSTANCE_ID": INSTANCE_ID,
+            "UI_HARNESS_MODE": "1",
+            "UI_HARNESS_TARGET": args.target,
+            "UI_HARNESS_DEV_URL": TARGET_URLS["dev"],
             "JIRA_MCP_URL": "http://127.0.0.1:8766/mcp",
             "BOT_MEMORY_URL": "http://127.0.0.1:8767/mcp",
             "MEMORY_API_URL": "http://127.0.0.1:8767/api",
             "COSTS_API_URL": "http://127.0.0.1:8767/api/costs",
             "CYCLE_RUNS_API_URL": "http://127.0.0.1:8767/api/cycle-runs",
             "BOT_DASHBOARD_URL": "http://127.0.0.1:8767/api/bot-status",
-            "PLAYWRIGHT_BROWSERS_PATH": str(Path(chromium).parent),
+            "PLAYWRIGHT_BROWSERS_PATH": _playwright_browsers_path(parent_env),
         }
         uses_vertex = model_env.get("CLAUDE_CODE_USE_VERTEX", "").strip().lower() in {
             "1",
@@ -885,6 +1036,15 @@ def main():
             start_new_session=True,
         )
         processes.append(runner)
+        observer_stop = threading.Event()
+        observer = None
+        if args.observe:
+            observer = threading.Thread(
+                target=_observe_agent_log,
+                args=(artifacts / "runner.log", observer_stop),
+                daemon=True,
+            )
+            observer.start()
         try:
             runner_exit = runner.wait(timeout=args.timeout)
         except subprocess.TimeoutExpired:
@@ -901,6 +1061,10 @@ def main():
                     pass
                 runner.wait(timeout=5)
             runner_exit = 124
+        finally:
+            if observer is not None:
+                observer_stop.set()
+                observer.join(timeout=2)
         for handle in log_handles:
             handle.flush()
 
@@ -916,11 +1080,9 @@ def main():
             event.get("alias") == args.profile
             for event in state.get("hcc", {}).get("login_events", [])
         )
-        stage_login_attempts = state.get("stage_login", {}).get("attempts", [])
-        stage_login_attempted = any(
-            attempt.get("status") for attempt in stage_login_attempts
-        )
-        stage_login_authenticated = _stage_login_authenticated(stage_login_attempts)
+        login_attempts = state.get("login_helper", {}).get("attempts", [])
+        login_attempted = any(attempt.get("status") for attempt in login_attempts)
+        login_authenticated = _login_authenticated(login_attempts)
         learned = any(
             item.get("external_key") == "UITEST-LOCAL-1"
             and item.get("source_type") == "jira"
@@ -936,12 +1098,12 @@ def main():
             "target_mode": args.target,
             "target_url": chrome_target,
             "login_events": state.get("hcc", {}).get("login_events", []),
-            "stage_login_attempts": stage_login_attempts,
+            "login_helper_attempts": login_attempts,
             "authenticated_as_expected_profile": (
                 fixture_authenticated if args.target == "local" else None
             ),
-            "stage_login_helper_invoked": stage_login_attempted,
-            "stage_login_authenticated": stage_login_authenticated,
+            "login_helper_invoked": login_attempted,
+            "login_helper_authenticated": login_authenticated,
             "memory_record_created": learned,
             "credential_leak_detected": captured["credential_leak_detected"],
             "agent_report": reports[-1] if reports else None,
@@ -961,8 +1123,8 @@ def main():
         credential_leak = captured["credential_leak_detected"] or _sanitize_artifacts(
             artifacts, secrets
         )
-        if args.target == "stage":
-            _remove_stage_screenshots(artifacts)
+        if args.target in {"stage", "dev"}:
+            _remove_authenticated_target_screenshots(artifacts)
         snapshot["credential_leak_detected"] = credential_leak
         if reports:
             report_body = _redact(reports[-1]["body"], secrets)
@@ -988,21 +1150,21 @@ def main():
             runner_exit=runner_exit,
             report_is_valid=report_is_valid,
             fixture_authenticated=fixture_authenticated,
-            stage_login_attempts=stage_login_attempts,
+            login_attempts=login_attempts,
             learned=learned,
             credential_leak=credential_leak,
         )
         print(
             f"Cycle {'completed' if passed else 'did not meet harness checks'}; readiness: {readiness or 'missing'}."
         )
-        if args.target == "stage" and not stage_login_authenticated:
+        if args.target in {"stage", "dev"} and not login_authenticated:
             statuses = sorted(
-                {attempt.get("status", "unknown") for attempt in stage_login_attempts}
+                {attempt.get("status", "unknown") for attempt in login_attempts}
             )
             detail = ", ".join(statuses) if statuses else "helper not called"
             print(
-                "Stage authentication was not confirmed by the signed-in User Avatar control; "
-                f"helper status: {detail}.",
+                f"{args.target} authentication was not confirmed by the signed-in User Avatar control; "
+                f"login helper status: {detail}.",
                 flush=True,
             )
         if agent_model_error:

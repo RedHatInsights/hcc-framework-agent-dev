@@ -12,6 +12,8 @@ if [ -z "${UI_TEST_USERNAME:-}" ] || [ -z "${UI_TEST_PASSWORD:-}" ]; then
   echo "Set UI_TEST_USERNAME and UI_TEST_PASSWORD (for example through op run)." >&2
   exit 1
 fi
+UI_BROWSER_PROXY=${UI_BROWSER_PROXY:-http://squid.corp.redhat.com:3128}
+export UI_BROWSER_PROXY
 
 CHROME_BIN=${CHROME_BIN:-}
 if [ -z "$CHROME_BIN" ]; then
@@ -70,7 +72,7 @@ echo "Starting isolated Chromium for https://console.stage.redhat.com."
   --disable-extensions \
   --use-mock-keychain \
   --disable-background-networking \
-  --proxy-server=http://squid.corp.redhat.com:3128 \
+  "--proxy-server=$UI_BROWSER_PROXY" \
   '--proxy-bypass-list=localhost;127.0.0.1;::1' \
   --remote-debugging-address=127.0.0.1 \
   --remote-debugging-port=9222 \

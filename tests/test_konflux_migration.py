@@ -33,18 +33,26 @@ def manifest(url, policy, visibility):
 
 
 @pytest.mark.parametrize(
-    "before,after,policy,expected",
+    "before,after,policy,source_defaults,dest_defaults,expected",
     [
-        (True, None, "frontend", "public"),
-        (True, True, "backend", "policy"),
-        (False, False, "frontend", ""),
-        (False, True, "frontend", "public"),
+        (True, None, "frontend", {}, {}, "public"),
+        (True, True, "backend", {}, {}, "policy"),
+        (False, False, "frontend", {}, {}, ""),
+        (False, True, "frontend", {}, {}, "public"),
+        (None, None, "frontend", {"public": True}, {}, "public"),
+        (None, False, "frontend", {}, {"public": True}, ""),
     ],
 )
-def test_release_behavior(tmp_path, before, after, policy, expected):
+def test_release_behavior(
+    tmp_path, before, after, policy, source_defaults, dest_defaults, expected
+):
     src, dst = tmp_path / "source.yaml", tmp_path / "destination.yaml"
-    src.write_text(yaml.safe_dump(manifest("old/widget", "frontend", before)))
-    dst.write_text(yaml.safe_dump(manifest("new/widget", policy, after)))
+    source = manifest("old/widget", "frontend", before)
+    destination = manifest("new/widget", policy, after)
+    source["spec"]["data"]["mapping"]["defaults"] = source_defaults
+    destination["spec"]["data"]["mapping"]["defaults"] = dest_defaults
+    src.write_text(yaml.safe_dump(source))
+    dst.write_text(yaml.safe_dump(destination))
     result = subprocess.run(
         [
             sys.executable,
@@ -69,9 +77,11 @@ def test_release_behavior(tmp_path, before, after, policy, expected):
         ("change-default-format", "timestampFormat"),
         ("override-format", "timestampFormat"),
         ("redistribute-equivalent-tags", ""),
+        ("drop-source-container-default", "pushSourceContainer"),
+        ("override-source-container-default", ""),
     ],
 )
-def test_widget_layout_sc_effective_tags(tmp_path, change, expected):
+def test_widget_layout_sc_effective_settings(tmp_path, change, expected):
     src = Path(__file__).parent / "fixtures/widget-layout-sc.yaml"
     doc = yaml.safe_load(src.read_text())
     mapping = doc["spec"]["data"]["mapping"]
@@ -86,6 +96,11 @@ def test_widget_layout_sc_effective_tags(tmp_path, change, expected):
         defaults["timestampFormat"] = "%s"
     elif change == "override-format":
         component["timestampFormat"] = "%Y"
+    elif change == "drop-source-container-default":
+        defaults.pop("pushSourceContainer")
+    elif change == "override-source-container-default":
+        defaults["pushSourceContainer"] = True
+        component["pushSourceContainer"] = False
     else:
         component["componentTags"] = defaults.pop("tags")
         repo["tags"] = component["componentTags"].copy()

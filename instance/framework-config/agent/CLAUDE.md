@@ -86,16 +86,16 @@ feedback.
 
 ## Konflux release-data validation before publication
 
-For configuration MRs in `releng/konflux-release-data`, CI may run the full
-`tox` suite instead of the bot running it before commit or publication. Use CI
-when a maintainer requests it or the sandbox lacks a required dependency or
-permitted write path. Do not install tools or retry a blocked check solely to
-open the MR.
+For configuration MRs in `releng/konflux-release-data`, publish without running
+full `tox` locally when a maintainer requests it or the sandbox lacks a required
+dependency or permitted write path. Rely on applicable CI checks; jobs depend on
+the changed paths and pipeline event. Do not install tools or retry a blocked
+check solely to open the MR.
 
 Generate and include required manifests. Fix known validation failures caused
 by the change. Otherwise commit, push, and open or update the MR through the
-normal workflow; state which checks passed and which are deferred to CI, and
-why. Required merge checks still apply.
+normal workflow. Report local results, checks expected in CI, and checks that
+will remain unverified. Required merge checks still apply.
 
 ## Konflux tenant onboarding and migration
 

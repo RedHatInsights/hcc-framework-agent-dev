@@ -5,9 +5,10 @@ import {
 } from '@redhat-cloud-services/playwright-test-auth';
 
 const TARGET_URL = process.env.UI_TEST_TARGET_URL;
-const TARGET_HOST = 'console.stage.redhat.com';
+const TARGET_HOST = new URL(TARGET_URL).hostname;
 const SHARED_CDP_URL = process.env.UI_TEST_CDP_URL || 'http://127.0.0.1:9222';
 const LOGIN_DEADLINE_MS = 200_000;
+const SHOW_COOKIE_PROMPT = process.env.UI_HARNESS_SHOW_COOKIE_PROMPT === '1';
 const SSO_HOSTS = new Set([
   'sso.stage.redhat.com',
   'sso.redhat.com',
@@ -15,7 +16,14 @@ const SSO_HOSTS = new Set([
   'access.redhat.com',
 ]);
 const AUTH_ORIGINS = new Set([TARGET_HOST, ...SSO_HOSTS]);
-const AUTH_COOKIE_DOMAINS = new Set([...AUTH_ORIGINS, 'redhat.com']);
+const TARGET_COOKIE_DOMAINS = TARGET_HOST.split('.')
+  .map((_, index, parts) => parts.slice(index).join('.'))
+  .filter((domain) => domain === 'redhat.com' || domain.endsWith('.redhat.com'));
+const AUTH_COOKIE_DOMAINS = new Set([
+  ...AUTH_ORIGINS,
+  ...TARGET_COOKIE_DOMAINS,
+  'redhat.com',
+]);
 const CREDENTIAL_REJECTION_TEXT =
   /\b(?:invalid|incorrect|wrong)\s+(?:username|password|credentials|login)(?:\s+or\s+(?:username|password))?\b|\b(?:username|password|credentials)(?:\s+or\s+(?:username|password))?\s+(?:is|are)\s+(?:invalid|incorrect|wrong)\b/i;
 let phase = 'validate_configuration';
@@ -147,26 +155,25 @@ async function transferSession(storageState, targetUrl, browsers) {
       localStorage.setItem(name, value);
     }
   }, sessionOrigins(storageState));
-  await disableCookiePrompt(page);
+  if (!SHOW_COOKIE_PROMPT) await disableCookiePrompt(page);
   await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
   if (!(await hasSignedInUserMenu(page, 45000))) {
-    throw new Error('Transferred Stage session was not confirmed in the agent browser.');
+    throw new Error('Transferred target session was not confirmed in the agent browser.');
   }
   return agentBrowser;
 }
 
 async function runLogin(username, password, browsers) {
   const proxy = process.env.UI_BROWSER_PROXY;
-  if (!proxy) {
+  if (!proxy && TARGET_HOST === 'console.stage.redhat.com') {
     return result('blocked', 'proxy_configuration_missing', {
       credential_submission_started: false,
     });
   }
 
   phase = 'launch_browser';
-  const loginBrowser = await chromium.launch({
+  const launchOptions = {
     headless: true,
-    proxy: { server: proxy },
     env: browserEnvironment(),
     args: [
       '--no-sandbox',
@@ -176,7 +183,9 @@ async function runLogin(username, password, browsers) {
       '--host-resolver-rules=MAP consent.trustarc.com 127.0.0.1',
       '--proxy-bypass-list=localhost;127.0.0.1;::1',
     ],
-  });
+  };
+  if (proxy && proxy !== 'direct://') launchOptions.proxy = { server: proxy };
+  const loginBrowser = await chromium.launch(launchOptions);
   browsers.login = loginBrowser;
   const context = await loginBrowser.newContext({ ignoreHTTPSErrors: true });
   const page = await context.newPage();
@@ -185,7 +194,7 @@ async function runLogin(username, password, browsers) {
   try {
     phase = 'prepare_browser';
     await disableCookiePrompt(page);
-    phase = 'navigate_to_stage';
+    phase = 'navigate_to_target';
     await page.goto(TARGET_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
     if (await hasProxyLockdownMessage(page)) {
       return result('blocked', 'proxy_lockdown', {
@@ -222,9 +231,9 @@ async function runLogin(username, password, browsers) {
       });
     }
 
-    phase = 'verify_stage_session';
+    phase = 'verify_target_session';
     if (new URL(page.url()).hostname !== TARGET_HOST) {
-      return result('login_unconfirmed', 'stage_return_missing', {
+      return result('login_unconfirmed', 'target_return_missing', {
         credential_submission_started: true,
       });
     }
@@ -294,13 +303,13 @@ async function main() {
       new Promise((_, reject) => {
         deadline = setTimeout(() => {
           void closeBrowsers(browsers);
-          reject(new Error('Stage sign-in deadline exceeded.'));
+          reject(new Error('Sign-in deadline exceeded.'));
         }, LOGIN_DEADLINE_MS);
       }),
     ]);
   } catch (error) {
     const deadlineExceeded =
-      error instanceof Error && error.message === 'Stage sign-in deadline exceeded.';
+      error instanceof Error && error.message === 'Sign-in deadline exceeded.';
     return result(
       credentialSubmissionStarted ? 'login_unconfirmed' : 'blocked',
       deadlineExceeded

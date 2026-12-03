@@ -1,0 +1,61 @@
+name: Chrome component verification
+run-name: Chrome components for ${{ inputs.chrome_repo }}@${{ inputs.chrome_sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      chrome_repo:
+        description: Public Chrome repository containing the commit
+        type: choice
+        required: true
+        default: RedHatInsights/insights-chrome
+        options:
+          - RedHatInsights/insights-chrome
+          - platex-rehor-bot/insights-chrome
+      chrome_sha:
+        description: Full 40-character Chrome commit SHA
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  components:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CHROME_REPO: ${{ inputs.chrome_repo }}
+      CHROME_SHA: ${{ inputs.chrome_sha }}
+      # Linux amd64: Node 24.22.1, Google Chrome 156.0.8078.73, Xvfb, and GTK 3.
+      BROWSER_IMAGE: docker.io/cypress/browsers@sha256:53c53d7be01510e9adc111f52e55f64355b84e7e52e68eab14c3df26e3d1ff54
+    steps:
+      - name: Verify Cypress and run Chrome component tests
+        shell: bash
+        run: |
+          case "$CHROME_REPO" in
+            RedHatInsights/insights-chrome|platex-rehor-bot/insights-chrome) ;;
+            *) echo 'Unsupported Chrome repository' >&2; exit 1 ;;
+          esac
+          if [[ ! $CHROME_SHA =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo 'Provide a full 40-character Chrome commit SHA' >&2
+            exit 1
+          fi
+
+          archive=$(mktemp)
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --location --silent --show-error --max-time 120 \
+            "https://codeload.github.com/$CHROME_REPO/tar.gz/$CHROME_SHA" > "$archive"
+
+          # Only pass the public source archive and CI flag into the container.
+          docker run --rm -i --init --user node --shm-size=1g --env CI=true \
+            --entrypoint bash "$BROWSER_IMAGE" -eu -o pipefail -c '
+              cd "$(mktemp -d)"
+              tar xz --strip-components=1
+              node --version
+              google-chrome --version
+              command -v Xvfb
+              ldconfig -p | grep -F libgtk-3.so.0
+              npm ci
+              npm run cypress -- verify
+              npm run test:ct
+            ' < "$archive"

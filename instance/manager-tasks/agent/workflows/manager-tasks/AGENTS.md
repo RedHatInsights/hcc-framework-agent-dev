@@ -32,7 +32,10 @@ for Python/Claude rollback; this file contains active OpenCode workflow rules.
 5. Validate generated files with pre-commit. If unavailable, try markdownlint;
    if unavailable too, skip and rely on CI.
 6. Commit only the generated week directory, push, open the report PR, then
-   notify Slack with its URL. Follow the report's configured Tuesday 1pm Prague
+   notify Slack with its URL. The preflight-provided report branch (for example
+   `{git_user}/hcc-team-weekly-report-{friday}`) is the policy-approved push
+   target for this workflow; no `bot/<TICKET-KEY>` branch name is required.
+   Follow the report's configured Tuesday 1pm Prague
    auto-merge policy unless a `CHANGES_REQUESTED` review exists.
 
 ## `weekly-report-feedback`

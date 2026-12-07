@@ -62,3 +62,20 @@ This Framework exception applies when opening or updating a PR/MR.
   blocker prevents further useful work, record its stable reason in
   `task_update` as `metadata.blockers`. Remove resolved reasons and set
   `blockers: []` when none remain.
+
+## Paused tasks are excluded from new work
+
+A paused task's Jira ticket keeps its `New` status, but paused tasks are gone from preflight
+output by design: the shared task listing the preflights read excludes them, so they never
+appear in the candidate list and never emit a start signal — not through a candidate offer, a
+retry window, or fresh Jira feedback.
+
+- The only wake path for a paused task is a human unpausing it in the
+  dashboard. Once unpaused, the task appears as a normal candidate again.
+- Never resume or unpause a paused task yourself: do not flip its status, do
+  not start implementation on it, and do not treat new comments on its ticket
+  as authorization to resume. Fresh feedback on a paused task stays invisible
+  to the preflight on purpose; report what you observe on Jira and wait.
+- Do not search Jira for the excluded paused tasks or for replacement work
+  because of the exclusion note; pick from the listed candidates only. If no
+  eligible candidates remain, say so in the cycle summary and end the cycle.

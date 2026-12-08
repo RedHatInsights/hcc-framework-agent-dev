@@ -1,1 +1,7 @@
-{}
+{
+  "architecture": {
+    "url": "https://gitlab.cee.redhat.com/consoledot/architecture.git",
+    "upstream": "https://gitlab.cee.redhat.com/consoledot/architecture.git",
+    "host": "gitlab"
+  }
+}

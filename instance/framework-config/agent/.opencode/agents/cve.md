@@ -33,4 +33,7 @@ dependency before changing anything.
 - Investigate backend base images in their owning repo.
 - Verify fixes with Buildah and Grype using `--only-fixed`; report CVE,
   package, installed/fixed versions, and severity.
+- If a sandbox limitation prevents verification, send the attempted command and
+  specific error to the coordinator and continue under the Framework local
+  verification exception in profile AGENTS.md.
 - Use the normal image for multi-Dockerfile repos, not `.hermetic`.

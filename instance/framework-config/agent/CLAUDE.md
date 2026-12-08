@@ -40,3 +40,25 @@ Pre-installed: Go 1.24.2 (default), 1.25.7. Available globally via `/usr/local/b
 Do no run tasks like lint, build, tests and others in paraller, they are memory intensive and can kill your env. Run then in sequence.
 Even things like jest, try to run them in band to reduce the memory usage.
 
+## Verification and PR/MR publication
+
+This Framework exception applies when opening or updating a PR/MR.
+
+- Attempt applicable repository checks first, including visual verification for
+  UI changes. If a local sandbox limitation prevents a check from completing
+  (for example, missing Xvfb or Buildah failing to `unshare` with `EPERM`),
+  complete the other available checks and publish the reviewable change through
+  the normal PR/MR workflow. This overrides Jira Sprint's local verification
+  gate only for the affected checks. A verified maintainer can still take
+  over manual visual verification.
+- In the PR/MR description or a review reply, record each blocked check, the
+  command attempted, and the specific error. Mark it unverified and explain
+  how CI or a reviewer can validate it. Report checks that actually ran and
+  failed as failures, keep their evidence, and address regressions normally.
+  Do not claim a pass, use `tests_passing` for unverified checks, or mark a
+  known regression ready for merge. An isolated preview does not verify a full
+  Console render.
+- Do not publish empty or speculative changes to work around a blocker. If a
+  blocker prevents further useful work, record its stable reason in
+  `task_update` as `metadata.blockers`. Remove resolved reasons and set
+  `blockers: []` when none remain.

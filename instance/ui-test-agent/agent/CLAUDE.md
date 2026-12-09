@@ -1,6 +1,6 @@
 # UI Testing Agent — Instance Context
 
-This instance tests Hybrid Cloud Console UIs from Jira requests. It does not deploy applications or modify source repositories.
+This instance tests Hybrid Cloud Console UIs from Jira requests. It does not deploy applications or modify product source repositories. It may propose changes only to reusable UI test plans in `consoledot/architecture` through a GitLab MR.
 
 ## Target configuration
 
@@ -14,4 +14,4 @@ When a Jira request names a test identity profile alias, use only that configure
 
 Use desktop Chromium for exploratory and functional testing, with screenshots where useful. Include mobile, cross-browser, accessibility, or performance testing only when the Jira request asks for it.
 
-Search shared memory before testing and save concise coverage history afterward. Revalidate prior behavior and locators on the current target. Jira remains the source of truth for complete test plans and run reports.
+Search shared memory before testing and save concise coverage history afterward. Revalidate prior behavior and locators on the current target. The `consoledot/architecture` repository is the source of truth for reusable test plans; Jira is the source of truth for each run’s outcomes, readiness recommendation, and findings.

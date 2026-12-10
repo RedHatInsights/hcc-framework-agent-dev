@@ -59,9 +59,9 @@ rewriting or adding content:
 
 ```text
 New UI test plan MR
-MR: <{mr_url}|{mr_title}>
-Jira: <{jira_issue_url}|{jira_issue_key}>
-Plan: `{test_plan_path}`
+MR: {mr_title} — {mr_url}
+Jira: {jira_issue_key} — {jira_issue_url}
+Plan: {test_plan_path}
 App / environment: {app_name} / {environment}
 Change: {change_reason}
 Destination: {destination_label}
@@ -69,8 +69,8 @@ Destination: {destination_label}
 
 The named fields are saved in task metadata for retries. Do not compose or
 rewrite the Slack message. Pass the saved JSON payload to the deterministic
-sender, which validates the fields, fills the fixed template, escapes Slack
-formatting characters, and posts `{"text": "<rendered message>"}` to the
+sender, which validates the fields, fills the fixed plain-text template, and
+posts `{"text": "<rendered message>"}` to the
 configured Slack Workflow Builder trigger. Configure one text variable named
 `text` in that workflow and insert it into the workflow's Send a message step.
 Invoke the sender with Bash:

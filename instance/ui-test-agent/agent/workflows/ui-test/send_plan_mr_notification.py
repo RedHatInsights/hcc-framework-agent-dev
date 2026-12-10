@@ -62,9 +62,6 @@ def _validate_payload(value: Any) -> dict[str, str]:
 
     if payload["destination_label"] != "framework team":
         raise NotificationError("destination_label must be framework team")
-    if "`" in payload["test_plan_path"]:
-        raise NotificationError("test_plan_path contains unsupported formatting")
-
     for field in ("mr_url", "jira_issue_url"):
         _validate_https_url(payload[field], field)
 
@@ -89,24 +86,17 @@ def _validate_https_url(value: str, field: str) -> None:
         raise NotificationError(f"{field} must be a valid HTTPS URL")
 
 
-def _escape_slack_text(value: str) -> str:
-    # Slack mrkdwn recognizes only these entity escapes.
-    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
 def render_message(payload: dict[str, str]) -> str:
-    """Fill the fixed message template; do not compose or paraphrase content."""
+    """Fill the fixed plain-text template; do not compose or paraphrase content."""
     return "\n".join(
         (
             "New UI test plan MR",
-            f"MR: <{payload['mr_url']}|{_escape_slack_text(payload['mr_title'])}>",
-            f"Jira: <{payload['jira_issue_url']}|{_escape_slack_text(payload['jira_issue_key'])}>",
-            f"Plan: `{_escape_slack_text(payload['test_plan_path'])}`",
-            "App / environment: "
-            f"{_escape_slack_text(payload['app_name'])} / "
-            f"{_escape_slack_text(payload['environment'])}",
-            f"Change: {_escape_slack_text(payload['change_reason'])}",
-            f"Destination: {_escape_slack_text(payload['destination_label'])}",
+            f"MR: {payload['mr_title']} — {payload['mr_url']}",
+            f"Jira: {payload['jira_issue_key']} — {payload['jira_issue_url']}",
+            f"Plan: {payload['test_plan_path']}",
+            f"App / environment: {payload['app_name']} / {payload['environment']}",
+            f"Change: {payload['change_reason']}",
+            f"Destination: {payload['destination_label']}",
         )
     )
 

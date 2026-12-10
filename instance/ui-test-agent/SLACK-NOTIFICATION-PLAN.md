@@ -75,9 +75,9 @@ fixed template in code using the saved values:
 
 ```text
 New UI test plan MR
-MR: <{mr_url}|{mr_title}>
-Jira: <{jira_issue_url}|{jira_issue_key}>
-Plan: `{test_plan_path}`
+MR: {mr_title} — {mr_url}
+Jira: {jira_issue_key} — {jira_issue_url}
+Plan: {test_plan_path}
 App / environment: {app_name} / {environment}
 Change: {change_reason}
 Destination: {destination_label}
@@ -86,8 +86,8 @@ Destination: {destination_label}
 These names are task metadata fields for reproducible retries. Pass the saved
 JSON object to
 `instance/ui-test-agent/agent/workflows/ui-test/send_plan_mr_notification.py`.
-The code validates the schema, fills the template, escapes Slack formatting
-characters, and posts the Slack Workflow Builder request body as
+The code validates the schema, fills the plain-text template, and posts the
+Slack Workflow Builder request body as
 `{"text": "<rendered message>"}`. Configure the Workflow Builder trigger with
 a custom text variable named `text` and insert it in the Send a message step.
 The LLM does not write or format the message text.

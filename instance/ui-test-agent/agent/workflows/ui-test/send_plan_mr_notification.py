@@ -55,7 +55,9 @@ def _validate_payload(value: Any) -> dict[str, str]:
             unicodedata.category(char) == "Cc" or char in "\u2028\u2029"
             for char in field_value
         ):
-            raise NotificationError("payload fields must not contain control characters")
+            raise NotificationError(
+                "payload fields must not contain control characters"
+            )
         payload[field] = field_value
 
     if payload["destination_label"] != "framework team":
@@ -98,7 +100,7 @@ def render_message(payload: dict[str, str]) -> str:
         (
             "New UI test plan MR",
             f"MR: <{payload['mr_url']}|{_escape_slack_text(payload['mr_title'])}>",
-            f"Jira: <{payload['jira_issue_url}|{_escape_slack_text(payload['jira_issue_key'])}>",
+            f"Jira: <{payload['jira_issue_url']}|{_escape_slack_text(payload['jira_issue_key'])}>",
             f"Plan: `{_escape_slack_text(payload['test_plan_path'])}`",
             "App / environment: "
             f"{_escape_slack_text(payload['app_name'])} / "
@@ -137,7 +139,9 @@ class _NoRedirect(HTTPRedirectHandler):
 
 def send_notification(payload: dict[str, str]) -> None:
     webhook_url = _webhook_url()
-    body = json.dumps({"text": render_message(payload)}, ensure_ascii=False).encode("utf-8")
+    body = json.dumps({"text": render_message(payload)}, ensure_ascii=False).encode(
+        "utf-8"
+    )
     request = Request(
         webhook_url,
         data=body,
@@ -146,9 +150,13 @@ def send_notification(payload: dict[str, str]) -> None:
     )
 
     try:
-        with build_opener(_NoRedirect).open(request, timeout=TIMEOUT_SECONDS) as response:
+        with build_opener(_NoRedirect).open(
+            request, timeout=TIMEOUT_SECONDS
+        ) as response:
             if response.status < 200 or response.status >= 300:
-                raise NotificationError(f"Slack webhook returned HTTP {response.status}")
+                raise NotificationError(
+                    f"Slack webhook returned HTTP {response.status}"
+                )
     except HTTPError as error:
         raise NotificationError(f"Slack webhook returned HTTP {error.code}") from None
     except (TimeoutError, URLError, OSError):

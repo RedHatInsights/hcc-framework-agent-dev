@@ -57,7 +57,7 @@ Use this case format for the reusable test plan:
 Record the run outcome in the Jira report for each case ID:
 
 ```markdown
-- **Case:** <TC-01>
+- **Case:** `TC-01`
 - **Status:** <pass | fail | blocked | not run>
 - **Observed:** <result or Not run>
 - **Evidence:** <reference or none>
@@ -84,7 +84,7 @@ After testing, update the plan only for validated changes to reusable coverage o
 
 ## Jira run report
 
-Post one run-specific comment to the original Jira issue, starting with `**UI Testing Agent Report**`. The comment is the source of truth for readiness and findings. Do not attach files or paste the reusable plan's full steps. Include the canonical plan path and revision, and the MR URL/status when a plan change is proposed. Use this structure:
+Post one run-specific comment to the original Jira issue, starting with `**UI Testing Agent Report**`. The comment is the source of truth for readiness and findings. Do not attach files or paste the reusable plan's full steps. Include the canonical plan path and revision, and the MR URL/status when a plan change is proposed. Format every test-case ID in the Jira comment as inline code (for example, `TC-01`) so Jira does not auto-link it as an issue key. Use this structure:
 
 ```markdown
 **UI Testing Agent Report**
@@ -99,7 +99,7 @@ Post one run-specific comment to the original Jira issue, starting with `**UI Te
 ### Readiness rationale
 <Evidence and why the result fits>
 ### Case outcomes
-<Each TC ID, pass/fail/blocked/not run, observed result, and evidence reference>
+<Each case's inline-code ID, status, observed result, and evidence reference>
 ### Findings and risks
 <Severity, affected flow/users, frequency, reproduction, workaround, and evidence; or None found>
 ### Coverage and assumptions

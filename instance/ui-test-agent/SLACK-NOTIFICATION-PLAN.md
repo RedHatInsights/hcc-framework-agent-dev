@@ -103,7 +103,7 @@ source of truth for run results and readiness.
 3. Invoke the deterministic sender with the saved payload and persist
    `slack_notification_status=sent` plus the notified MR IID after success.
 4. If sending fails, retain the MR reference and payload, set
-   `slack_notification_status=pending` and `last_step=slack_notification_pending`,
+   `slack_notification_status=pending` and `last_step=plan_mr_slack_pending`,
    and retry that notification on resume using the saved payload. Resume must
    reuse the existing MR and Jira report rather than creating duplicates or
    changing message values.

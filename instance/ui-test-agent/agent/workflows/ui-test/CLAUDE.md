@@ -22,7 +22,7 @@ For a candidate follow-up on a completed task, inspect the comment author and co
 3. Search shared memory for app, feature, flow, and ticket/case IDs. Reuse prior coverage and locators only after checking them against the current UI/build.
 4. Resolve and verify the target. If unavailable or ambiguous, ask in Jira, set task `paused` with `paused_reason` and `last_addressed`, then stop.
 5. Draft cases from the ticket, explore the live UI, refine the test plan with discoveries, then execute in-scope cases.
-6. Read the canonical test plan from `consoledot/architecture/test-plans/` and update it only when the run validates a coverage change. Open or update an MR for plan changes; do not merge it. When a **new** MR is successfully created, notify the configured framework-team Slack destination once using the shared `slack-notify` skill. Do not send a new-MR notification when no plan change is needed or when updating an existing MR. Then post the run-specific readiness recommendation and findings as a comment on the original Jira issue, linking the canonical plan and its revision or the open MR. Store a distinct run memory with the plan path/revision, MR, Jira comment, and Slack notification status, then mark the task `done` with readiness/latest-run metadata. Update `metadata.last_step` after each successful write so a resume can finish without duplicates; update `last_addressed` after all required writes succeed. Never mark done before the Jira report, any required plan MR, the required Slack notification, and the memory write succeed.
+6. Read the canonical test plan from `consoledot/architecture/test-plans/` and update it only when the run validates a coverage change. Open or update an MR for plan changes; do not merge it. When a **new** MR is successfully created, pass its saved notification payload to the deterministic sender for the configured framework-team destination. Do not send a new-MR notification when no plan change is needed or when updating an existing MR. Then post the run-specific readiness recommendation and findings as a comment on the original Jira issue, linking the canonical plan and its revision or the open MR. Store a distinct run memory with the plan path/revision, MR, Jira comment, and Slack notification status, then mark the task `done` with readiness/latest-run metadata. Update `metadata.last_step` after each successful write so a resume can finish without duplicates; update `last_addressed` after all required writes succeed. Never mark done before the Jira report, any required plan MR, the required Slack notification, and the memory write succeed.
 
 If Jira, memory, browser, or GitLab tooling fails, do not claim success. Report the blocker when possible and leave work active or paused. On resume, finish missing writes without duplicating a completed run or plan MR.
 
@@ -67,19 +67,33 @@ Change: {change_reason}
 Destination: {destination_label}
 ```
 
-The named fields are saved in task metadata for retries; send only the rendered
-message through `slack-notify`, not the JSON object as a raw webhook body.
-Send exactly one message using the shared `slack-notify` skill. Do not include
-test data, account identities, customer information, screenshots, credentials,
-or run findings; the Jira report remains the source of truth for those details.
+The named fields are saved in task metadata for retries. Do not compose or
+rewrite the Slack message. Pass the saved JSON payload to the deterministic
+sender, which validates the fields, fills the fixed template, escapes Slack
+formatting characters, and posts `{"text": "<rendered message>"}` to the
+configured webhook. Invoke it with Bash:
+
+```bash
+/home/botuser/app/.venv/bin/python \
+  /home/botuser/app/instance/ui-test-agent/agent/workflows/ui-test/send_plan_mr_notification.py \
+  <<'SLACK_PAYLOAD'
+<the saved slack_notification_payload JSON object>
+SLACK_PAYLOAD
+```
+
+The webhook URL is read only from `SLACK_WEBHOOK_URL`; never include it in the
+command, payload, Jira, task memory, or logs. Send exactly one message this
+way. Do not include test data, account identities, customer information,
+screenshots, credentials, or run findings; the Jira report remains the source
+of truth for those details.
 
 Before sending, persist the MR URL/IID, `slack_notification_payload`, and
 `last_step="plan_mr_created"` in the Jira task. After successful delivery, persist
 `slack_notification_status="sent"` and the notified MR IID. If delivery fails,
 retain the MR details, set `slack_notification_status="pending"` and
 `last_step="plan_mr_slack_pending"`, finish the Jira report and memory writes,
-and keep the task `in_progress`. On resume, render the message from the saved
-payload and retry Slack; never create another MR, change the message values, or
+and keep the task `in_progress`. On resume, pass the unchanged saved payload to
+the sender and retry Slack; never create another MR, change the message values, or
 duplicate completed Jira/memory writes. A missing
 webhook in an environment where notifications are expected is a pending
 notification, not a successful skip. In local development, an explicitly

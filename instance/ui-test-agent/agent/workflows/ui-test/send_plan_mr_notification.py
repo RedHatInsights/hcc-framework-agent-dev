@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render and send a fixed Slack notification for a newly created test-plan MR."""
+"""Render and trigger the Slack workflow for a newly created test-plan MR."""
 
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ def _webhook_url() -> str:
         parsed.scheme != "https"
         or parsed.hostname not in ALLOWED_WEBHOOK_HOSTS
         or port not in (None, 443)
-        or not parsed.path.startswith("/services/")
+        or not parsed.path.startswith("/triggers/")
         or parsed.username is not None
         or parsed.password is not None
         or parsed.query

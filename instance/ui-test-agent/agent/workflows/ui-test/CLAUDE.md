@@ -71,7 +71,9 @@ The named fields are saved in task metadata for retries. Do not compose or
 rewrite the Slack message. Pass the saved JSON payload to the deterministic
 sender, which validates the fields, fills the fixed template, escapes Slack
 formatting characters, and posts `{"text": "<rendered message>"}` to the
-configured webhook. Invoke it with Bash:
+configured Slack Workflow Builder trigger. Configure one text variable named
+`text` in that workflow and insert it into the workflow's Send a message step.
+Invoke the sender with Bash:
 
 ```bash
 /home/botuser/app/.venv/bin/python \
@@ -81,7 +83,7 @@ configured webhook. Invoke it with Bash:
 SLACK_PAYLOAD
 ```
 
-The webhook URL is read only from `SLACK_WEBHOOK_URL`; never include it in the
+The Workflow Builder trigger URL is read only from `SLACK_WEBHOOK_URL`; never include it in the
 command, payload, Jira, task memory, or logs. Send exactly one message this
 way. Do not include test data, account identities, customer information,
 screenshots, credentials, or run findings; the Jira report remains the source

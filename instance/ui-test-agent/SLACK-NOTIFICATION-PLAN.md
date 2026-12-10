@@ -14,9 +14,8 @@ change.
 - `deploy/ui-test-agent/template.yaml` reads `SLACK_WEBHOOK_URL` from the
   dedicated namespace Secret `ui-test-agent-slack`.
 - The UI workflow exposes optional `SLACK_WEBHOOK_URL`. A standard-library
-  Python sender renders the fixed message and posts it directly to the
-  incoming webhook; it does not use an LLM or the shared `slack-notify` skill
-  to compose the message.
+  Python sender renders the fixed message and sends it to a Slack Workflow
+  Builder webhook trigger; it does not use an LLM to compose the message.
 - The UI instance now enables the Slack environment. The webhook itself remains
   deployment configuration and is not stored in this repository. The
   HyperShell UI-test profile remains inert; this implementation targets the
@@ -30,27 +29,29 @@ when no reusable plan change is needed, when MR creation fails, or when the
 agent only updates an existing MR. This avoids sending a new-MR alert for every
 Jira run that reuses the same open plan MR.
 
-For the first rollout, send all new test-plan MR notifications to the
-framework-team channel. Configure the destination by storing the framework
-team's webhook in Vault path `insights/creds/konflux/platform-infra`, under
-field `TEST_PLAN_SLACK_WEBHOOK_URL`. App Interface syncs it into the dedicated
-`ui-test-agent-slack` namespace Secret, and the pod exposes it to the bot as
-`SLACK_WEBHOOK_URL`. Changing the channel requires updating the Vault value,
-not workflow instructions. Do not infer a team member from the GitLab MR
-author, which is the bot.
+For the first rollout, configure a Slack Workflow Builder workflow with a
+“From a webhook” trigger and a Send a message step targeting the framework-team
+channel. Define one text variable named `text` and insert it in that message
+step. The sender renders the fixed message in code and sends it as `text`, so
+the workflow only delivers the provided message; no LLM or Slack app OAuth
+flow is involved in the agent.
 
-Slack incoming webhooks are bound to the channel selected when the webhook is
-installed, and cannot override that channel per message
-([Slack documentation](https://api.slack.com/messaging/webhooks)).
-That is sufficient for the first rollout. Later, member-based routing can
-select a separate webhook per configured team. Keep destinations in trusted
-configuration; do not accept arbitrary channel names from Jira or other task
-content.
+Store the Workflow Builder trigger URL in Vault path
+`insights/creds/konflux/platform-infra`, under field
+`TEST_PLAN_SLACK_WEBHOOK_URL`. App Interface syncs it into the dedicated
+`ui-test-agent-slack` namespace Secret, and the pod exposes it to the bot as
+`SLACK_WEBHOOK_URL`. The trigger URL is a secret and can start the workflow;
+never put it in Jira, task memory, logs, or repository files. Do not infer a
+team member from the GitLab MR author, which is the bot.
+
+Later, member-based routing can select a separate configured workflow or
+destination. Keep destinations in trusted configuration; do not accept
+arbitrary channel names from Jira or other task content.
 
 Expose `SLACK_WEBHOOK_URL` to the UI workflow runtime. The sender posts
-immediately when called and does not use digest settings. Keep channel IDs and
-team mappings as non-secret configuration, and store webhook URLs only in the
-deployment's secret store.
+immediately when called and does not use digest settings. Configure the Slack
+workflow's Send a message step to insert its `text` variable. Store the
+Workflow Builder trigger URL only in the deployment's secret store.
 
 Persist these named fields in Jira task metadata as `slack_notification_payload`
 before sending:
@@ -86,9 +87,10 @@ These names are task metadata fields for reproducible retries. Pass the saved
 JSON object to
 `instance/ui-test-agent/agent/workflows/ui-test/send_plan_mr_notification.py`.
 The code validates the schema, fills the template, escapes Slack formatting
-characters, and sends the Slack webhook body as
-`{"text": "<rendered message>"}`. The LLM does not write or format the message
-text.
+characters, and posts the Slack Workflow Builder request body as
+`{"text": "<rendered message>"}`. Configure the Workflow Builder trigger with
+a custom text variable named `text` and insert it in the Send a message step.
+The LLM does not write or format the message text.
 
 Keep the message free of credentials, account identities, customer data, test
 data, screenshots, and detailed run findings. The Jira report remains the
@@ -119,7 +121,7 @@ idempotency support.
 
 ## Configuration and rollout
 
-- Provision the framework-team incoming webhook as the
+- Provision the framework-team Workflow Builder trigger URL as the
   `TEST_PLAN_SLACK_WEBHOOK_URL` field
   at Vault path `insights/creds/konflux/platform-infra`. App Interface syncs
   it to the dedicated `ui-test-agent-slack` namespace Secret and maps it to

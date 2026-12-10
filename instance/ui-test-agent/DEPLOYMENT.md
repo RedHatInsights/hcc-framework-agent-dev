@@ -36,12 +36,16 @@ The UI-test workflow sends a Slack notification only when it creates a new
 test-plan MR. The bot reads `SLACK_WEBHOOK_URL` from the namespace Secret
 `ui-test-agent-slack`. App Interface syncs this Vault-backed secret from
 `insights/creds/konflux/platform-infra`; provision the framework-team webhook
-as its `TEST_PLAN_SLACK_WEBHOOK_URL` field. The template maps that secret key
+as its `TEST_PLAN_SLACK_WEBHOOK_URL` field. Use the URL generated for the
+Slack Workflow Builder's “From a webhook” trigger. The template maps that secret key
 to the bot's `SLACK_WEBHOOK_URL` environment variable. The deterministic
 sender reads this variable and posts immediately when the workflow invokes it;
-it does not use the shared Slack skill or digest settings. Do not put the value
-in this repository or pass it as a template parameter. Confirm the proxy
-permits HTTPS access to the Slack webhook host before enabling notifications.
+it fills the message template in code and sends the rendered text as the
+Workflow Builder variable `text`. Configure the workflow to insert `text` in
+its Send a message step. No Slack app token or OAuth setup is needed by the
+agent. Do not put the trigger URL in this repository or pass it as a template
+parameter. Confirm the proxy permits HTTPS access to Slack before enabling
+notifications.
 
 The notification includes the MR, Jira issue, canonical test-plan path, and
 brief change reason. It does not include credentials, test-account identity,

@@ -34,20 +34,53 @@ framework-team Slack channel. The channel is selected by the deployment's
 The webhook is secret configuration and must never appear in Jira, task memory,
 logs, or repository files. Keep delivery immediate for this event.
 
-Send exactly one concise message after GitLab confirms a newly created MR and
-returns its URL. Include the MR title and link, Jira issue key/link, canonical
-test-plan path, app/environment when known, and a short reason for the reusable
-plan change. Do not include test data, account identities, customer information,
-screenshots, credentials, or run findings; the Jira report remains the source
-of truth for those details.
+After GitLab confirms a newly created MR and returns its URL, build and persist
+the following `slack_notification_payload` in Jira task metadata before
+sending. Use these exact field names:
 
-Before sending, persist the MR URL/IID and `last_step="plan_mr_created"` in the
-Jira task. After successful delivery, persist
+```json
+{
+  "mr_title": "...",
+  "mr_url": "...",
+  "jira_issue_key": "...",
+  "jira_issue_url": "...",
+  "test_plan_path": "...",
+  "app_name": "...",
+  "environment": "...",
+  "change_reason": "...",
+  "destination_label": "framework team"
+}
+```
+
+Set `app_name` or `environment` to `unknown` when unavailable. Keep
+`change_reason` short and free of customer-specific details. Render the Slack
+message from this exact template, substituting the saved values without
+rewriting or adding content:
+
+```text
+New UI test plan MR
+MR: <{mr_url}|{mr_title}>
+Jira: <{jira_issue_url}|{jira_issue_key}>
+Plan: `{test_plan_path}`
+App / environment: {app_name} / {environment}
+Change: {change_reason}
+Destination: {destination_label}
+```
+
+The named fields are saved in task metadata for retries; send only the rendered
+message through `slack-notify`, not the JSON object as a raw webhook body.
+Send exactly one message using the shared `slack-notify` skill. Do not include
+test data, account identities, customer information, screenshots, credentials,
+or run findings; the Jira report remains the source of truth for those details.
+
+Before sending, persist the MR URL/IID, `slack_notification_payload`, and
+`last_step="plan_mr_created"` in the Jira task. After successful delivery, persist
 `slack_notification_status="sent"` and the notified MR IID. If delivery fails,
 retain the MR details, set `slack_notification_status="pending"` and
 `last_step="plan_mr_slack_pending"`, finish the Jira report and memory writes,
-and keep the task `in_progress`. On resume, retry Slack using the saved MR;
-never create another MR or duplicate completed Jira/memory writes. A missing
+and keep the task `in_progress`. On resume, render the message from the saved
+payload and retry Slack; never create another MR, change the message values, or
+duplicate completed Jira/memory writes. A missing
 webhook in an environment where notifications are expected is a pending
 notification, not a successful skip. In local development, an explicitly
 unconfigured Slack destination may be recorded as skipped.

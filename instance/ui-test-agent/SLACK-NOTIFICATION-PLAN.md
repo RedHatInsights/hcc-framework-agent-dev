@@ -52,14 +52,39 @@ do not set digest settings for it. Keep channel IDs and team mappings as
 non-secret configuration, and store bot tokens or webhook URLs only in the
 deployment's secret store.
 
-The message should include:
+Persist these named fields in Jira task metadata as `slack_notification_payload`
+before sending:
 
-- A clear “New UI test plan MR” label and a clickable MR title/link.
-- Jira issue key/link.
-- The destination label `framework team`.
-- Test-plan path in `consoledot/architecture`.
-- App and environment, when known.
-- A short reason for the reusable plan change.
+```json
+{
+  "mr_title": "...",
+  "mr_url": "...",
+  "jira_issue_key": "...",
+  "jira_issue_url": "...",
+  "test_plan_path": "...",
+  "app_name": "...",
+  "environment": "...",
+  "change_reason": "...",
+  "destination_label": "framework team"
+}
+```
+
+Use `unknown` for unavailable app or environment values. Render the Slack
+message from this fixed template using the saved values:
+
+```text
+New UI test plan MR
+MR: <{mr_url}|{mr_title}>
+Jira: <{jira_issue_url}|{jira_issue_key}>
+Plan: `{test_plan_path}`
+App / environment: {app_name} / {environment}
+Change: {change_reason}
+Destination: {destination_label}
+```
+
+These names are task metadata fields for reproducible retries. Send the
+rendered message through `slack-notify`, not the JSON object as a raw webhook
+body.
 
 Keep the message free of credentials, account identities, customer data, test
 data, screenshots, and detailed run findings. The Jira report remains the
@@ -68,14 +93,16 @@ source of truth for run results and readiness.
 ## Workflow and retry handling
 
 1. Check for an existing open MR for the plan as the workflow does today.
-2. If the workflow creates a new MR, persist its URL and IID in the Jira task
-   metadata and set a step such as `plan_mr_created` before sending Slack.
-3. Send the notification and persist `slack_notification_status=sent` plus the
-   notified MR IID after success.
-4. If sending fails, retain the MR reference, set
+2. If the workflow creates a new MR, persist its URL, IID, and the
+   `slack_notification_payload` in Jira task metadata. Set
+   `last_step=plan_mr_created` before sending Slack.
+3. Send the fixed-template notification and persist
+   `slack_notification_status=sent` plus the notified MR IID after success.
+4. If sending fails, retain the MR reference and payload, set
    `slack_notification_status=pending` and `last_step=slack_notification_pending`,
-   and retry that notification on resume. Resume must reuse the existing MR and
-   Jira report rather than creating duplicates.
+   and retry that notification on resume using the saved payload. Resume must
+   reuse the existing MR and Jira report rather than creating duplicates or
+   changing message values.
 5. If Slack is not configured in local development, record the notification
    as skipped and continue. Require the framework-team webhook as a deployment
    gate in environments where notifications are expected.

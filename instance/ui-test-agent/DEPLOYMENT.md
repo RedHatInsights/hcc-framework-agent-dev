@@ -36,9 +36,9 @@ The UI-test workflow sends a Slack notification only when it creates a new
 test-plan MR. The bot reads `SLACK_WEBHOOK_URL` from the namespace Secret
 `ui-test-agent-slack`. App Interface syncs this Vault-backed secret from
 `insights/creds/konflux/platform-infra`; provision the framework-team webhook
-as its `test_plan_url` field. The template maps that secret key to the bot's
-`SLACK_WEBHOOK_URL` environment variable. Do not put the value in this
-repository or pass it as a template parameter. The template defaults
+as its `TEST_PLAN_SLACK_WEBHOOK_URL` field. The template maps that secret key
+to the bot's `SLACK_WEBHOOK_URL` environment variable. Do not put the value in
+this repository or pass it as a template parameter. The template defaults
 `SLACK_NOTIFY_MODE` to `immediate`. Confirm the proxy permits HTTPS access to
 the Slack webhook host before enabling notifications.
 

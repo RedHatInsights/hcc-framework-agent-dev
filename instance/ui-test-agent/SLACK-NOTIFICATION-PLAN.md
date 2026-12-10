@@ -32,11 +32,11 @@ Jira run that reuses the same open plan MR.
 For the first rollout, send all new test-plan MR notifications to the
 framework-team channel. Configure the destination by storing the framework
 team's webhook in Vault path `insights/creds/konflux/platform-infra`, under
-field `test_plan_url`; App
-Interface syncs it into the dedicated `ui-test-agent-slack` namespace Secret,
-and the pod exposes it to the bot as `SLACK_WEBHOOK_URL`. Changing the channel
-requires updating the Vault value, not workflow instructions. Do not infer a
-team member from the GitLab MR author, which is the bot.
+field `TEST_PLAN_SLACK_WEBHOOK_URL`. App Interface syncs it into the dedicated
+`ui-test-agent-slack` namespace Secret, and the pod exposes it to the bot as
+`SLACK_WEBHOOK_URL`. Changing the channel requires updating the Vault value,
+not workflow instructions. Do not infer a team member from the GitLab MR
+author, which is the bot.
 
 The current `slack-notify` integration is webhook-oriented. Slack incoming
 webhooks are bound to the channel selected when the webhook is installed, and
@@ -88,7 +88,8 @@ idempotency support.
 
 ## Configuration and rollout
 
-- Provision the framework-team incoming webhook as the `test_plan_url` field
+- Provision the framework-team incoming webhook as the
+  `TEST_PLAN_SLACK_WEBHOOK_URL` field
   at Vault path `insights/creds/konflux/platform-infra`. App Interface syncs
   it to the dedicated `ui-test-agent-slack` namespace Secret and maps it to
   `SLACK_WEBHOOK_URL` for the bot.

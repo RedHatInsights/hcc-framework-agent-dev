@@ -178,7 +178,7 @@ objects:
             valueFrom:
               secretKeyRef:
                 name: ui-test-agent-slack
-                key: test_plan_url
+                key: TEST_PLAN_SLACK_WEBHOOK_URL
           - name: SLACK_NOTIFY_MODE
             value: ${SLACK_NOTIFY_MODE}
           - name: SLACK_DIGEST_HOUR

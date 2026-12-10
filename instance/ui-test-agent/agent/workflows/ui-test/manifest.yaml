@@ -16,3 +16,8 @@ requires:
   env_vars:
     - BOT_LABEL
     - BOT_INSTANCE_ID
+  optional_env_vars:
+    - SLACK_WEBHOOK_URL
+
+shared_skills:
+  - slack-notify

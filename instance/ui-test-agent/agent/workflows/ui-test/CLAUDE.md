@@ -22,9 +22,45 @@ For a candidate follow-up on a completed task, inspect the comment author and co
 3. Search shared memory for app, feature, flow, and ticket/case IDs. Reuse prior coverage and locators only after checking them against the current UI/build.
 4. Resolve and verify the target. If unavailable or ambiguous, ask in Jira, set task `paused` with `paused_reason` and `last_addressed`, then stop.
 5. Draft cases from the ticket, explore the live UI, refine the test plan with discoveries, then execute in-scope cases.
-6. Read the canonical test plan from `consoledot/architecture/test-plans/` and update it only when the run validates a coverage change. Open or update an MR for plan changes; do not merge it. Post the run-specific readiness recommendation and findings as a comment on the original Jira issue, linking the canonical plan and its revision or the open MR. Store a distinct run memory with the plan path/revision, MR, and Jira comment references, then mark the task `done` with readiness/latest-run metadata. Update `metadata.last_step` after each successful write so a resume can finish without duplicates; update `last_addressed` after all required writes succeed. Never mark done before the Jira report, any required plan MR, and the memory write succeed.
+6. Read the canonical test plan from `consoledot/architecture/test-plans/` and update it only when the run validates a coverage change. Open or update an MR for plan changes; do not merge it. When a **new** MR is successfully created, notify the configured framework-team Slack destination once using the shared `slack-notify` skill. Do not send a new-MR notification when no plan change is needed or when updating an existing MR. Then post the run-specific readiness recommendation and findings as a comment on the original Jira issue, linking the canonical plan and its revision or the open MR. Store a distinct run memory with the plan path/revision, MR, Jira comment, and Slack notification status, then mark the task `done` with readiness/latest-run metadata. Update `metadata.last_step` after each successful write so a resume can finish without duplicates; update `last_addressed` after all required writes succeed. Never mark done before the Jira report, any required plan MR, the required Slack notification, and the memory write succeed.
 
 If Jira, memory, browser, or GitLab tooling fails, do not claim success. Report the blocker when possible and leave work active or paused. On resume, finish missing writes without duplicating a completed run or plan MR.
+
+## Test-plan MR Slack notification
+
+For the first rollout, send new test-plan MR notifications to the configured
+framework-team Slack channel. The channel is selected by the deployment's
+`SLACK_WEBHOOK_URL`; the workflow must not hard-code a channel name or webhook.
+The webhook is secret configuration and must never appear in Jira, task memory,
+logs, or repository files. Keep delivery immediate for this event.
+
+Send exactly one concise message after GitLab confirms a newly created MR and
+returns its URL. Include the MR title and link, Jira issue key/link, canonical
+test-plan path, app/environment when known, and a short reason for the reusable
+plan change. Do not include test data, account identities, customer information,
+screenshots, credentials, or run findings; the Jira report remains the source
+of truth for those details.
+
+Before sending, persist the MR URL/IID and `last_step="plan_mr_created"` in the
+Jira task. After successful delivery, persist
+`slack_notification_status="sent"` and the notified MR IID. If delivery fails,
+retain the MR details, set `slack_notification_status="pending"` and
+`last_step="plan_mr_slack_pending"`, finish the Jira report and memory writes,
+and keep the task `in_progress`. On resume, retry Slack using the saved MR;
+never create another MR or duplicate completed Jira/memory writes. A missing
+webhook in an environment where notifications are expected is a pending
+notification, not a successful skip. In local development, an explicitly
+unconfigured Slack destination may be recorded as skipped.
+
+Sending to Slack and recording task state are separate operations. If the
+process stops after Slack accepts a message but before the success marker is
+saved, a retry can duplicate the message. Persisted MR state prevents normal
+repeat-cycle duplicates; exact-once delivery would require a durable outbox or
+an idempotent sender.
+
+Keep team-member routing out of this first implementation. A single configured
+framework-team destination is the rollout target; routing by requester/team
+can be added after the notification path is stable.
 
 ## Target resolution
 

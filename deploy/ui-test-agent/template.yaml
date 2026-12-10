@@ -38,9 +38,11 @@ parameters:
 - name: VERTEX_ALLOWED_MODELS
   required: true
 - name: SLACK_WEBHOOK_URL
+  description: Secret-backed Slack incoming webhook for the framework team channel
   value: ""
 - name: SLACK_NOTIFY_MODE
-  value: ""
+  description: Slack notification delivery mode
+  value: immediate
 - name: SLACK_DIGEST_HOUR
   value: ""
 - name: KEDA_TIMEZONE

@@ -1,0 +1,113 @@
+# UI Test Agent Slack Notification Plan
+
+## Goal
+
+Notify the UI testing team when the agent creates a **new** merge request for a
+reusable test plan in `consoledot/architecture`. The notification should make
+the MR easy to review and connect it to the Jira request that prompted the
+change.
+
+## Current state
+
+- The UI test workflow creates or updates a test-plan MR, then links it from the
+  Jira run report. It does not currently send a Slack notification.
+- `deploy/ui-test-agent/template.yaml` passes `SLACK_WEBHOOK_URL`,
+  `SLACK_NOTIFY_MODE`, and `SLACK_DIGEST_HOUR` to the bot. The webhook defaults
+  to empty; notification mode now defaults to `immediate`.
+- The UI workflow manifest now declares the shared `slack-notify` skill and
+  optional `SLACK_WEBHOOK_URL`, following the quality-monitor pattern.
+- The UI instance now enables the Slack environment. The webhook itself remains
+  deployment configuration and is not stored in this repository. The
+  HyperShell UI-test profile remains inert; this implementation targets the
+  existing OpenShift template deployment.
+
+## Recommended behavior
+
+Treat successful creation of a new GitLab MR as the notification event. Send
+one concise notification after the agent has the MR URL and IID. Do not notify
+when no reusable plan change is needed, when MR creation fails, or when the
+agent only updates an existing MR. This avoids sending a new-MR alert for every
+Jira run that reuses the same open plan MR.
+
+For the first rollout, send all new test-plan MR notifications to the
+framework-team channel. Configure the destination by supplying the framework
+team's webhook through `SLACK_WEBHOOK_URL`; changing the channel then requires
+updating deployment secret configuration, not workflow instructions. Do not
+infer a team member from the GitLab MR author, which is the bot.
+
+The current `slack-notify` integration is webhook-oriented. Slack incoming
+webhooks are bound to the channel selected when the webhook is installed, and
+cannot override that channel per message ([Slack documentation](https://api.slack.com/messaging/webhooks)).
+That is sufficient for the first rollout. Later, member-based routing can
+select a separate webhook per configured team or extend the shared Slack
+notification interface to accept an allowlisted destination. Do not accept
+arbitrary channel names from Jira or other task content.
+
+Add the Slack notification capability to the UI workflow manifest, expose its
+configuration to the runtime, and configure immediate delivery for this event;
+do not set digest settings for it. Keep channel IDs and team mappings as
+non-secret configuration, and store bot tokens or webhook URLs only in the
+deployment's secret store.
+
+The message should include:
+
+- A clear “New UI test plan MR” label and a clickable MR title/link.
+- Jira issue key/link.
+- The destination label `framework team`.
+- Test-plan path in `consoledot/architecture`.
+- App and environment, when known.
+- A short reason for the reusable plan change.
+
+Keep the message free of credentials, account identities, customer data, test
+data, screenshots, and detailed run findings. The Jira report remains the
+source of truth for run results and readiness.
+
+## Workflow and retry handling
+
+1. Check for an existing open MR for the plan as the workflow does today.
+2. If the workflow creates a new MR, persist its URL and IID in the Jira task
+   metadata and set a step such as `plan_mr_created` before sending Slack.
+3. Send the notification and persist `slack_notification_status=sent` plus the
+   notified MR IID after success.
+4. If sending fails, retain the MR reference, set
+   `slack_notification_status=pending` and `last_step=slack_notification_pending`,
+   and retry that notification on resume. Resume must reuse the existing MR and
+   Jira report rather than creating duplicates.
+5. If Slack is not configured in local development, record the notification
+   as skipped and continue. Require the framework-team webhook as a deployment
+   gate in environments where notifications are expected.
+
+The webhook send and task-state write cannot be atomic. A process interruption
+after Slack accepts a message but before the success marker is saved can cause
+a duplicate on retry. The persisted MR IID prevents normal repeated-cycle
+duplicates; exact-once delivery would require a durable outbox or a sender with
+idempotency support.
+
+## Configuration and rollout
+
+- Provision a framework-team incoming webhook and pass it to the OpenShift
+  template as `SLACK_WEBHOOK_URL` through protected deployment configuration.
+  Never put a webhook URL in checked-in YAML.
+- Keep `SLACK_NOTIFY_MODE` set to `immediate`; leave digest settings empty.
+- Confirm the proxy permits HTTPS access to Slack before enabling the
+  deployment.
+
+## Acceptance criteria for implementation
+
+- Creating a new plan MR sends one message with the MR, Jira, and plan links.
+- Every notification uses the configured framework-team destination.
+- Updating an existing MR sends no “new MR” message.
+- A run with no plan change sends no Slack message.
+- Slack failure leaves enough task state to retry without opening another MR or
+  duplicating the Jira report.
+- Missing Slack configuration is visible in logs/task state and never exposes
+  a webhook value.
+- The message contains no credentials, test-account identity, customer data,
+  or run evidence.
+
+## Deferred work
+
+Routing by framework/UI team member is deferred. Before adding it, determine
+which Jira identity represents the human responsible for the plan change and
+choose between team-specific webhooks or a shared Slack API integration with
+allowlisted channel IDs.

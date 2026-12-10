@@ -30,6 +30,22 @@ memory, and model traffic keep their existing routing. The proxy allowlist
 includes Red Hat domains, but Stage reachability still needs validation from
 the deployed pod.
 
+## Slack notifications
+
+The UI-test workflow sends a Slack notification only when it creates a new
+test-plan MR. For the first rollout, configure `SLACK_WEBHOOK_URL` with a
+secret-backed incoming webhook for the framework-team channel. The template
+passes this value to the bot and defaults `SLACK_NOTIFY_MODE` to `immediate`.
+Do not put the webhook URL in this repository or pass it as a checked-in
+literal. Keep it in the deployment's secret store and supply it through the
+protected template parameter. Confirm the proxy permits HTTPS access to the
+Slack webhook host before enabling notifications.
+
+The notification includes the MR, Jira issue, canonical test-plan path, and
+brief change reason. It does not include credentials, test-account identity,
+customer data, screenshots, or run findings. Per-team member routing is not
+part of the first rollout.
+
 The stage-login-helper container writes one-line JSON diagnostics to stderr
 for startup and each login attempt. Event, status, and reason_code identify
 the outcome; browser failures also include an allowlisted phase, and login

@@ -37,9 +37,6 @@ parameters:
   required: true
 - name: VERTEX_ALLOWED_MODELS
   required: true
-- name: SLACK_WEBHOOK_URL
-  description: Secret-backed Slack incoming webhook for the framework team channel
-  value: ""
 - name: SLACK_NOTIFY_MODE
   description: Slack notification delivery mode
   value: immediate
@@ -178,7 +175,10 @@ objects:
             value: http://devbot-memory-server:8080/api/costs
           # Slack notifications
           - name: SLACK_WEBHOOK_URL
-            value: ${SLACK_WEBHOOK_URL}
+            valueFrom:
+              secretKeyRef:
+                name: ui-test-agent-slack
+                key: test_plan_url
           - name: SLACK_NOTIFY_MODE
             value: ${SLACK_NOTIFY_MODE}
           - name: SLACK_DIGEST_HOUR

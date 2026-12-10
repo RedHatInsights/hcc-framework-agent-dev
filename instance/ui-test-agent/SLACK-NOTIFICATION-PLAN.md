@@ -11,9 +11,9 @@ change.
 
 - The UI test workflow creates or updates a test-plan MR, then links it from the
   Jira run report. It does not currently send a Slack notification.
-- `deploy/ui-test-agent/template.yaml` passes `SLACK_WEBHOOK_URL`,
-  `SLACK_NOTIFY_MODE`, and `SLACK_DIGEST_HOUR` to the bot. The webhook defaults
-  to empty; notification mode now defaults to `immediate`.
+- `deploy/ui-test-agent/template.yaml` reads `SLACK_WEBHOOK_URL` from the
+  dedicated namespace Secret `ui-test-agent-slack`. Notification mode defaults
+  to `immediate`.
 - The UI workflow manifest now declares the shared `slack-notify` skill and
   optional `SLACK_WEBHOOK_URL`, following the quality-monitor pattern.
 - The UI instance now enables the Slack environment. The webhook itself remains
@@ -30,10 +30,13 @@ agent only updates an existing MR. This avoids sending a new-MR alert for every
 Jira run that reuses the same open plan MR.
 
 For the first rollout, send all new test-plan MR notifications to the
-framework-team channel. Configure the destination by supplying the framework
-team's webhook through `SLACK_WEBHOOK_URL`; changing the channel then requires
-updating deployment secret configuration, not workflow instructions. Do not
-infer a team member from the GitLab MR author, which is the bot.
+framework-team channel. Configure the destination by storing the framework
+team's webhook in Vault path `insights/creds/konflux/platform-infra`, under
+field `test_plan_url`; App
+Interface syncs it into the dedicated `ui-test-agent-slack` namespace Secret,
+and the pod exposes it to the bot as `SLACK_WEBHOOK_URL`. Changing the channel
+requires updating the Vault value, not workflow instructions. Do not infer a
+team member from the GitLab MR author, which is the bot.
 
 The current `slack-notify` integration is webhook-oriented. Slack incoming
 webhooks are bound to the channel selected when the webhook is installed, and
@@ -85,8 +88,10 @@ idempotency support.
 
 ## Configuration and rollout
 
-- Provision a framework-team incoming webhook and pass it to the OpenShift
-  template as `SLACK_WEBHOOK_URL` through protected deployment configuration.
+- Provision the framework-team incoming webhook as the `test_plan_url` field
+  at Vault path `insights/creds/konflux/platform-infra`. App Interface syncs
+  it to the dedicated `ui-test-agent-slack` namespace Secret and maps it to
+  `SLACK_WEBHOOK_URL` for the bot.
   Never put a webhook URL in checked-in YAML.
 - Keep `SLACK_NOTIFY_MODE` set to `immediate`; leave digest settings empty.
 - Confirm the proxy permits HTTPS access to Slack before enabling the

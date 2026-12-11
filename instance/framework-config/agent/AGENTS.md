@@ -52,19 +52,24 @@ intensive and can kill the environment. Run them sequentially, including Jest.
 This Framework exception applies when opening or updating a PR/MR.
 
 - Attempt applicable repository checks first, including visual verification for
-  UI changes. If a local sandbox limitation prevents a check from completing
-  (for example, missing Xvfb or Buildah failing to `unshare` with `EPERM`),
-  complete the other available checks and publish the reviewable change through
-  the normal PR/MR workflow. This overrides Jira Sprint's local verification
-  gate only for the affected checks. A verified maintainer can still take
-  over manual visual verification.
-- In the PR/MR description or a review reply, record each blocked check, the
-  command attempted, and the specific error. Mark it unverified and explain
-  how CI or a reviewer can validate it. Report checks that actually ran and
-  failed as failures, keep their evidence, and address regressions normally.
-  Do not claim a pass, use `tests_passing` for unverified checks, or mark a
-  known regression ready for merge. An isolated preview does not verify a full
-  Console render.
+  UI changes. If a local environment limitation blocks a check (for example,
+  missing Xvfb, unavailable Console access, or Buildah failing to `unshare`
+  with `EPERM`), run the remaining checks. A verified maintainer may take over
+  manual visual verification.
+- Do not hold a reviewable change solely for a blocked check or a visual check
+  handed to a maintainer. Push to `bot/<TICKET-KEY>` and follow the normal PR/MR
+  workflow. This exception to Jira Sprint's local verification gate applies
+  only to the affected checks. All other verification and push restrictions
+  still apply.
+- In the PR/MR description or a review reply, state which checks passed. For
+  each blocked check, record the command attempted and the specific error.
+  Mark blocked or handed-off checks as unverified, explain how CI or a reviewer
+  can verify them, and record any maintainer handoff. Do not claim a pass or use
+  `tests_passing` for an unverified check. An isolated preview does not verify
+  a full Console render.
+- If a check ran and found a failure, report it as a failure and keep the
+  evidence. Address regressions normally; do not mark a known regression
+  ready for merge.
 - Do not publish empty or speculative changes to work around a blocker. If a
   blocker prevents further useful work, record its stable reason in
   `task_update` as `metadata.blockers`. Remove resolved reasons and set
@@ -72,20 +77,39 @@ This Framework exception applies when opening or updating a PR/MR.
 
 ## Paused tasks are excluded from new work
 
-A paused task's Jira ticket keeps its `New` status, but paused tasks are gone from preflight
-output by design: the shared task listing the preflights read excludes them, so they never
-appear in the candidate list and never emit a start signal — not through a candidate offer, a
-retry window, or fresh Jira feedback.
+A paused task's Jira ticket keeps its `New` status. The shared task listing
+used by preflight excludes paused tasks, so they never appear as candidates
+or emit a start signal through a candidate offer, retry window, or fresh Jira
+feedback.
 
-- The only wake path for a paused task is a human unpausing it in the
-  dashboard. Once unpaused, the task appears as a normal candidate again.
-- Never resume or unpause a paused task yourself: do not flip its status, do
-  not start implementation on it, and do not treat new comments on its ticket
-  as authorization to resume. Fresh feedback on a paused task stays invisible
-  to the preflight on purpose; report what you observe on Jira and wait.
-- Do not search Jira for the excluded paused tasks or for replacement work
-  because of the exclusion note; pick from the listed candidates only. If no
-  eligible candidates remain, say so in the cycle summary and end the cycle.
+- Only a human unpausing the task in the dashboard can make it eligible again.
+  Once unpaused, it appears as a normal candidate.
+- Never resume or unpause a paused task yourself, change its status, or start
+  implementation. New Jira comments do not authorize resuming work. Report
+  what you observe on Jira and wait.
+- Do not search Jira for excluded tasks or replacement work because of the
+  exclusion note. Pick only from listed candidates. If none are eligible,
+  say so in the cycle summary and end the cycle.
+
+## Konflux release-data validation before publication
+
+For configuration MRs in `releng/konflux-release-data`, publish without running
+full `tox` locally when a maintainer requests it or the sandbox lacks a required
+dependency or permitted write path. Rely on applicable CI checks; jobs depend on
+the changed paths and pipeline event. Do not install tools or retry a blocked
+check solely to open the MR.
+
+Generate and include required manifests. Fix known validation failures caused
+by the change. Otherwise commit, push, and open or update the MR through the
+normal workflow. Report local results, checks expected in CI, and checks that
+will remain unverified. Required merge checks still apply.
+
+## Konflux tenant onboarding and migration
+
+When onboarding a component to Konflux or migrating it between tenants or
+clusters, read the synced profile skill from the app root:
+`data/remote-config/$BOT_CONFIG_PATH/agent/.opencode/skills/konflux-migration/SKILL.md`
+(expand `$BOT_CONFIG_PATH`).
 
 ## Specialist subagents
 

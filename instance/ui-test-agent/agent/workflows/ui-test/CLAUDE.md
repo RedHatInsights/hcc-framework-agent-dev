@@ -22,9 +22,94 @@ For a candidate follow-up on a completed task, inspect the comment author and co
 3. Search shared memory for app, feature, flow, and ticket/case IDs. Reuse prior coverage and locators only after checking them against the current UI/build.
 4. Resolve and verify the target. If unavailable or ambiguous, ask in Jira, set task `paused` with `paused_reason` and `last_addressed`, then stop.
 5. Draft cases from the ticket, explore the live UI, refine the test plan with discoveries, then execute in-scope cases.
-6. Read the canonical test plan from `consoledot/architecture/test-plans/` and update it only when the run validates a coverage change. Open or update an MR for plan changes; do not merge it. Post the run-specific readiness recommendation and findings as a comment on the original Jira issue, linking the canonical plan and its revision or the open MR. Store a distinct run memory with the plan path/revision, MR, and Jira comment references, then mark the task `done` with readiness/latest-run metadata. Update `metadata.last_step` after each successful write so a resume can finish without duplicates; update `last_addressed` after all required writes succeed. Never mark done before the Jira report, any required plan MR, and the memory write succeed.
+6. Read the canonical test plan from `consoledot/architecture/test-plans/` and update it only when the run validates a coverage change. Open or update an MR for plan changes; do not merge it. When a **new** MR is successfully created, pass its saved notification payload to the deterministic sender for the configured framework-team destination. Do not send a new-MR notification when no plan change is needed or when updating an existing MR. Then post the run-specific readiness recommendation and findings as a comment on the original Jira issue, linking the canonical plan and its revision or the open MR. Store a distinct run memory with the plan path/revision, MR, Jira comment, and Slack notification status, then mark the task `done` with readiness/latest-run metadata. Update `metadata.last_step` after each successful write so a resume can finish without duplicates; update `last_addressed` after all required writes succeed. Never mark done before the Jira report, any required plan MR, the required Slack notification, and the memory write succeed.
 
 If Jira, memory, browser, or GitLab tooling fails, do not claim success. Report the blocker when possible and leave work active or paused. On resume, finish missing writes without duplicating a completed run or plan MR.
+
+## Test-plan MR Slack notification
+
+For the first rollout, send new test-plan MR notifications to the configured
+framework-team Slack channel. The channel is selected by the deployment's
+`SLACK_WEBHOOK_URL`; the workflow must not hard-code a channel name or webhook.
+The webhook is secret configuration and must never appear in Jira, task memory,
+logs, or repository files. Keep delivery immediate for this event.
+
+After GitLab confirms a newly created MR and returns its URL, build and persist
+the following `slack_notification_payload` in Jira task metadata before
+sending. Use these exact field names:
+
+```json
+{
+  "mr_title": "...",
+  "mr_url": "...",
+  "jira_issue_key": "...",
+  "jira_issue_url": "...",
+  "test_plan_path": "...",
+  "app_name": "...",
+  "environment": "...",
+  "change_reason": "...",
+  "destination_label": "framework team"
+}
+```
+
+Set `app_name` or `environment` to `unknown` when unavailable. Keep
+`change_reason` short and free of customer-specific details. Render the Slack
+message from this exact template, substituting the saved values without
+rewriting or adding content:
+
+```text
+New UI test plan MR
+MR: {mr_title} — {mr_url}
+Jira: {jira_issue_key} — {jira_issue_url}
+Plan: {test_plan_path}
+App / environment: {app_name} / {environment}
+Change: {change_reason}
+Destination: {destination_label}
+```
+
+The named fields are saved in task metadata for retries. Do not compose or
+rewrite the Slack message. Pass the saved JSON payload to the deterministic
+sender, which validates the fields, fills the fixed plain-text template, and
+posts `{"text": "<rendered message>"}` to the
+configured Slack Workflow Builder trigger. Configure one text variable named
+`text` in that workflow and insert it into the workflow's Send a message step.
+Invoke the sender with Bash:
+
+```bash
+/home/botuser/app/.venv/bin/python \
+  /home/botuser/app/instance/ui-test-agent/agent/workflows/ui-test/send_plan_mr_notification.py \
+  <<'SLACK_PAYLOAD'
+<the saved slack_notification_payload JSON object>
+SLACK_PAYLOAD
+```
+
+The Workflow Builder trigger URL is read only from `SLACK_WEBHOOK_URL`; never include it in the
+command, payload, Jira, task memory, or logs. Send exactly one message this
+way. Do not include test data, account identities, customer information,
+screenshots, credentials, or run findings; the Jira report remains the source
+of truth for those details.
+
+Before sending, persist the MR URL/IID, `slack_notification_payload`, and
+`last_step="plan_mr_created"` in the Jira task. After successful delivery, persist
+`slack_notification_status="sent"` and the notified MR IID. If delivery fails,
+retain the MR details, set `slack_notification_status="pending"` and
+`last_step="plan_mr_slack_pending"`, finish the Jira report and memory writes,
+and keep the task `in_progress`. On resume, pass the unchanged saved payload to
+the sender and retry Slack; never create another MR, change the message values, or
+duplicate completed Jira/memory writes. A missing
+webhook in an environment where notifications are expected is a pending
+notification, not a successful skip. In local development, an explicitly
+unconfigured Slack destination may be recorded as skipped.
+
+Sending to Slack and recording task state are separate operations. If the
+process stops after Slack accepts a message but before the success marker is
+saved, a retry can duplicate the message. Persisted MR state prevents normal
+repeat-cycle duplicates; exact-once delivery would require a durable outbox or
+an idempotent sender.
+
+Keep team-member routing out of this first implementation. A single configured
+framework-team destination is the rollout target; routing by requester/team
+can be added after the notification path is stable.
 
 ## Target resolution
 

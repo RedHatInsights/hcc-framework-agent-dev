@@ -37,10 +37,9 @@ parameters:
   required: true
 - name: VERTEX_ALLOWED_MODELS
   required: true
-- name: SLACK_WEBHOOK_URL
-  value: ""
 - name: SLACK_NOTIFY_MODE
-  value: ""
+  description: Slack notification delivery mode
+  value: immediate
 - name: SLACK_DIGEST_HOUR
   value: ""
 - name: KEDA_TIMEZONE
@@ -176,7 +175,10 @@ objects:
             value: http://devbot-memory-server:8080/api/costs
           # Slack notifications
           - name: SLACK_WEBHOOK_URL
-            value: ${SLACK_WEBHOOK_URL}
+            valueFrom:
+              secretKeyRef:
+                name: ui-test-agent-slack
+                key: TEST_PLAN_SLACK_WEBHOOK_URL
           - name: SLACK_NOTIFY_MODE
             value: ${SLACK_NOTIFY_MODE}
           - name: SLACK_DIGEST_HOUR

@@ -35,11 +35,13 @@ the deployed pod.
 The UI-test workflow sends a Slack notification only when it creates a new
 test-plan MR. The bot reads `SLACK_WEBHOOK_URL` from the namespace Secret
 `ui-test-agent-slack`. App Interface syncs this Vault-backed secret from
-`secrets/insights-dev/platform-experience-dev/ui-test-plan-agent`; provision
-the framework-team webhook as its `TEST_PLAN_SLACK_WEBHOOK_URL` field. Use the
-URL generated for the Slack Workflow Builder's “From a webhook” trigger. The
-template maps that secret key to the bot's `SLACK_WEBHOOK_URL` environment
-variable. The deterministic
+`secrets/insights-dev/platform-experience-dev/ui-test-plan-agent` in the
+`insights` Vault mount (referenced by App Interface as
+`insights/secrets/insights-dev/platform-experience-dev/ui-test-plan-agent`).
+Provision the framework-team trigger URL as its `TEST_PLAN_SLACK_WEBHOOK_URL`
+field. Use the URL generated for the Slack Workflow Builder's “From a webhook”
+trigger. The template maps that secret key to the bot's `SLACK_WEBHOOK_URL`
+environment variable. The deterministic
 sender reads this variable and posts immediately when the workflow invokes it;
 it fills the message template in code and sends the rendered text as the
 Workflow Builder variable `text`. Configure the workflow to insert `text` in

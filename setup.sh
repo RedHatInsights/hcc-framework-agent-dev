@@ -10,7 +10,7 @@ npm ci --prefix "$LOGIN_HELPER"
 # Playwright derives the required Chromium revision from its package lockfile.
 LOGIN_HELPER_BROWSERS=/opt/ui-test-agent-browsers
 PLAYWRIGHT_BROWSERS_PATH="$LOGIN_HELPER_BROWSERS" \
-  "$LOGIN_HELPER/node_modules/.bin/playwright" install chromium
+  node "$LOGIN_HELPER/node_modules/playwright/cli.js" install chromium
 
 # Launch Chromium and run a local-page smoke check during the image build.
 # This catches missing revisions, runtime-library problems, and launch errors.

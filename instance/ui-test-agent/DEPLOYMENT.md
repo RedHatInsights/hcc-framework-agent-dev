@@ -5,10 +5,11 @@
 The login helper installs Chromium under `/opt/ui-test-agent-browsers`, separate
 from the shared browser preset at `/opt/pw-browsers`. The helper's package lock
 is the source of truth: [`setup.sh`](../../setup.sh) installs its matching
-revision and fails the image build if Playwright's selected executable is absent
-or not executable. At startup, `playwright_browser_ready` reports the helper's
-Playwright version and Chromium revision. The shared browser can update
-independently.
+revision and runs `browser-smoke.mjs`, which launches Chromium and renders a
+local page. The image build fails if that smoke check fails. The helper repeats
+the check at startup under the sidecar's runtime identity and proxy settings;
+`playwright_browser_ready` reports the Playwright version and Chromium revision.
+The shared browser can update independently.
 
 Use the instance-specific OpenShift template at
 [`deploy/ui-test-agent/template.yaml`](../../deploy/ui-test-agent/template.yaml).

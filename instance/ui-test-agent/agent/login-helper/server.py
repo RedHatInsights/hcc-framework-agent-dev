@@ -30,6 +30,8 @@ CDP_PORT = 9222
 CDP_URL = f"http://127.0.0.1:{CDP_PORT}"
 BROWSER_LOGIN_TIMEOUT_SECONDS = 240
 PROFILE_DIR = Path("/tmp/ui-test-chromium")
+LOGIN_PLAYWRIGHT_BROWSERS_PATH = "/opt/ui-test-agent-browsers"
+LOGIN_PLAYWRIGHT_PACKAGE = Path(__file__).with_name("node_modules") / "playwright"
 password_submission_at: float | None = None
 PASSWORD_RETRY_COOLDOWN_SECONDS = 300
 login_lock = threading.Lock()
@@ -98,6 +100,9 @@ DIAGNOSTIC_CODES = frozenset(
         "proxy_configuration_missing",
         "chromium_exited_before_ready",
         "chromium_devtools_timeout",
+        "playwright_browser_validation_failed",
+        "playwright_browser_not_found",
+        "playwright_browser_ready",
         "runtime_dependency_missing",
         "startup_started",
         "chromium_ready",
@@ -109,6 +114,7 @@ DIAGNOSTIC_EVENTS = frozenset(
     {
         "startup",
         "startup_failed",
+        "playwright_browser_ready",
         "chromium_ready",
         "http_server_starting",
         "login_result",
@@ -133,6 +139,8 @@ def _log_diagnostic(
     reason_code: str,
     phase: str | None = None,
     duration_ms: int | None = None,
+    playwright_version: str | None = None,
+    chromium_revision: str | None = None,
 ) -> None:
     """Write structured diagnostics without credentials, aliases, or raw errors."""
     record = {
@@ -149,6 +157,12 @@ def _log_diagnostic(
         record["phase"] = phase
     if duration_ms is not None:
         record["duration_ms"] = max(0, duration_ms)
+    if isinstance(playwright_version, str) and re.fullmatch(
+        r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", playwright_version
+    ):
+        record["playwright_version"] = playwright_version
+    if isinstance(chromium_revision, str) and re.fullmatch(r"\d+", chromium_revision):
+        record["chromium_revision"] = chromium_revision
     print(json.dumps(record, separators=(",", ":")), file=sys.stderr, flush=True)
 
 
@@ -312,9 +326,7 @@ def _run_browser_login(node: str, username: str, password: str) -> LoginResult:
         "UI_TEST_TARGET_URL": TARGET_URL,
         "UI_TEST_CDP_URL": CDP_URL,
         "UI_BROWSER_PROXY": os.environ.get("UI_BROWSER_PROXY", ""),
-        "PLAYWRIGHT_BROWSERS_PATH": os.environ.get(
-            "PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers"
-        ),
+        "PLAYWRIGHT_BROWSERS_PATH": LOGIN_PLAYWRIGHT_BROWSERS_PATH,
     }
     process = None
     try:
@@ -420,6 +432,54 @@ class HelperStartupError(RuntimeError):
         self.reason_code = reason_code
 
 
+def _validate_login_browser(node: str) -> tuple[str, str]:
+    """Verify the exact browser executable selected by the helper's Playwright."""
+    script = """
+const path = require("node:path");
+const packageRoot = process.env.UI_TEST_PLAYWRIGHT_PACKAGE;
+const { chromium } = require(packageRoot);
+const version = require(path.join(packageRoot, "package.json")).version;
+process.stdout.write(JSON.stringify({ version, executable: chromium.executablePath() }));
+"""
+    environment = {
+        "HOME": os.environ.get("HOME", "/tmp"),
+        "PATH": os.environ.get("PATH", ""),
+        "PLAYWRIGHT_BROWSERS_PATH": LOGIN_PLAYWRIGHT_BROWSERS_PATH,
+        "UI_TEST_PLAYWRIGHT_PACKAGE": str(LOGIN_PLAYWRIGHT_PACKAGE),
+    }
+    try:
+        result = subprocess.run(
+            [node, "-e", script],
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise HelperStartupError("playwright_browser_validation_failed") from None
+    if result.returncode != 0:
+        raise HelperStartupError("playwright_browser_validation_failed")
+
+    try:
+        payload = json.loads(result.stdout)
+        version = payload["version"]
+        executable = Path(payload["executable"])
+    except (KeyError, TypeError, json.JSONDecodeError):
+        raise HelperStartupError("playwright_browser_validation_failed") from None
+    if (
+        not isinstance(version, str)
+        or not executable.is_file()
+        or not os.access(executable, os.X_OK)
+    ):
+        raise HelperStartupError("playwright_browser_not_found")
+
+    match = re.search(r"chromium-(\d+)", str(executable))
+    if not match:
+        raise HelperStartupError("playwright_browser_validation_failed")
+    return version, match.group(1)
+
+
 def _start_chromium(profile_dir: Path) -> subprocess.Popen | None:
     """Start Chromium with the instance proxy, without changing shared presets."""
     if _chromium_cdp_ready():
@@ -497,6 +557,18 @@ def main() -> None:
     _log_diagnostic("startup", status="starting", reason_code="startup_started")
     browser = None
     try:
+        node = shutil.which("node")
+        if not node:
+            raise HelperStartupError("node_runtime_unavailable")
+        playwright_version, chromium_revision = _validate_login_browser(node)
+        _log_diagnostic(
+            "playwright_browser_ready",
+            status="ready",
+            reason_code="playwright_browser_ready",
+            playwright_version=playwright_version,
+            chromium_revision=chromium_revision,
+        )
+
         # A fixed path prevents abandoned profiles from accumulating after restarts.
         shutil.rmtree(PROFILE_DIR, ignore_errors=True)
         PROFILE_DIR.mkdir(parents=True)

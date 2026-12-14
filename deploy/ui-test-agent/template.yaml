@@ -8,6 +8,9 @@ parameters:
 - name: BOT_IMAGE
   value: quay.io/redhat-services-prod/hcc-platex-services/hcc-framework-agent-dev
 - name: IMAGE_TAG
+  description: >-
+    Immutable Konflux commit tag built from the source revision used by this
+    deployment.
   required: true
 - name: BOT_LABEL
   value: hcc-ui-test

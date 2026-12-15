@@ -98,6 +98,18 @@ Interface Vault secret with the field mapping above. Keep the namespace's Vault
 version reference aligned if the secret is updated. Do not copy credential
 values into this repo, Jira, or model configuration.
 
+## Slack Secret rollout check
+
+Before enabling bot replicas, verify App Interface has synced the Secret in the target namespace and that `TEST_PLAN_SLACK_WEBHOOK_URL` exists, without printing its value:
+
+```bash
+oc get secret ui-test-agent-slack -n <target-namespace>
+oc get secret ui-test-agent-slack -n <target-namespace> \
+  -o go-template='{{if index .data "TEST_PLAN_SLACK_WEBHOOK_URL"}}key present{{else}}key missing{{end}}'
+```
+
+The deployment reference is required. Keep replicas at zero until both checks pass; a missing Secret or key prevents the bot container from starting.
+
 ## Deployment handoff
 
 The repository template, HCC-owned startup wrapper, paused App Interface Stage
@@ -109,18 +121,20 @@ and memory server.
 Keep the first deployment paused (`BOT_REPLICAS: '0'` and
 `KEDA_DESIRED_REPLICAS: '0'`) while validating:
 
-1. The helper sidecar starts Chromium and becomes ready; the HCC wrapper waits
+1. The `ui-test-agent-slack` Secret and `TEST_PLAN_SLACK_WEBHOOK_URL` key are
+   present in the target namespace.
+2. The helper sidecar starts Chromium and becomes ready; the HCC wrapper waits
    before starting the bot.
-2. The private login browser reaches Stage through `devbot-proxy`, signs in,
+3. The private login browser reaches Stage through `devbot-proxy`, signs in,
    and installs the session in the agent browser without exposing the password
    through its CDP endpoint.
-3. `org-admin` and `non-org-admin` each resolve to the intended accounts after
+4. `org-admin` and `non-org-admin` each resolve to the intended accounts after
    the cooldown, including when switching personas without restarting the sidecar.
-4. An immediate repeated login call is blocked for five minutes. The workflow
+5. An immediate repeated login call is blocked for five minutes. The workflow
    stops after an authentication failure; a later cycle can retry after the
    cooldown without restarting the sidecar.
-5. Jira run comments, logs, and memory contain no username or password.
-6. The bot can read `consoledot/architecture` `main` and use the configured GitLab tooling and credentials to open or update an MR limited to `test-plans/`. Confirm the MR targets `main`, the bot cannot merge it, and Jira comments link to the plan revision or MR.
+6. The Jira run comments, logs, and memory contain no username or password.
+7. The bot can read `consoledot/architecture` `main` and use the configured GitLab tooling and credentials to open or update an MR limited to `test-plans/`. Confirm the MR targets `main`, the bot cannot merge it, and Jira comments link to the plan revision or MR.
 
 Only after these checks should the App Interface deployment be enabled for the
 `hcc-ui-test` intake label and its normal schedule.

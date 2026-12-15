@@ -68,6 +68,7 @@ objects:
 #   - devbot-memory-server (port 8080)
 #   - devbot-secrets     (Vault secret with git identity + credentials)
 #   - ui-test-agent-credentials (Vault-backed profile files for login-helper)
+#   - ui-test-agent-slack (Vault-backed test-plan notification trigger)
 # ============================================================================
 
 # --- Bot Deployment ---

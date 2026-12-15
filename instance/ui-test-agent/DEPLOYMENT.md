@@ -128,21 +128,19 @@ Deployment use the same image tag.
 Keep the first deployment paused (`BOT_REPLICAS: '0'` and
 `KEDA_DESIRED_REPLICAS: '0'`) while validating:
 
-1. The `ui-test-agent-slack` Secret and `TEST_PLAN_SLACK_WEBHOOK_URL` key are
-   present in the target namespace.
-2. The helper logs `playwright_browser_ready` with the expected Playwright and
+1. The helper logs `playwright_browser_ready` with the expected Playwright and
    Chromium versions, then starts Chromium; the HCC wrapper waits before
    starting the bot.
-3. The private login browser reaches Stage through `devbot-proxy`, signs in,
+2. The private login browser reaches Stage through `devbot-proxy`, signs in,
    and installs the session in the agent browser without exposing the password
    through its CDP endpoint.
-4. `org-admin` and `non-org-admin` each resolve to the intended accounts after
+3. `org-admin` and `non-org-admin` each resolve to the intended accounts after
    the cooldown, including when switching personas without restarting the sidecar.
-5. An immediate repeated login call is blocked for five minutes. The workflow
+4. An immediate repeated login call is blocked for five minutes. The workflow
    stops after an authentication failure; a later cycle can retry after the
    cooldown without restarting the sidecar.
-6. Jira run comments, logs, and memory contain no username or password.
-7. The bot can read `consoledot/architecture` `main` and use the configured GitLab tooling and credentials to open or update an MR limited to `test-plans/`. Confirm the MR targets `main`, the bot cannot merge it, and Jira comments link to the plan revision or MR.
+5. Jira run comments, logs, and memory contain no username or password.
+6. The bot can read `consoledot/architecture` `main` and use the configured GitLab tooling and credentials to open or update an MR limited to `test-plans/`. Confirm the MR targets `main`, the bot cannot merge it, and Jira comments link to the plan revision or MR.
 
 Only after these checks should the App Interface deployment be enabled for the
 `hcc-ui-test` intake label and its normal schedule.

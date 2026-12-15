@@ -36,7 +36,9 @@ class TestNotificationScheduling(unittest.TestCase):
             },
         )
         self.module_patcher.start()
-        spec = importlib.util.spec_from_file_location("ui_test_preflight", PREFLIGHT_PATH)
+        spec = importlib.util.spec_from_file_location(
+            "ui_test_preflight", PREFLIGHT_PATH
+        )
         self.preflight = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.preflight)
         self.preflight.BOT_LABEL = "hcc-ui-test"
@@ -137,9 +139,7 @@ class TestNotificationScheduling(unittest.TestCase):
         attempt_time = datetime.now(timezone.utc).isoformat()
         tasks = {"UI-100": self.pending_task(attempt_time, attempts=2)}
 
-        work, error = self.preflight._classify_issues(
-            [self.issue("UI-100")], tasks
-        )
+        work, error = self.preflight._classify_issues([self.issue("UI-100")], tasks)
 
         self.assertIsNone(error)
         self.assertEqual(work["active"], [])

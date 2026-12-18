@@ -43,6 +43,31 @@ status authentication_failed with reason_code sso_rejected_credentials; the
 message text itself is not logged. Other SSO failures retain a generic reason
 code and phase.
 
+## Slack notifications
+
+The UI-test workflow sends a Slack notification only when it creates a new
+test-plan MR. The bot reads `SLACK_WEBHOOK_URL` from the namespace Secret
+`ui-test-agent-slack`. App Interface syncs this Vault-backed secret from
+`secrets/insights-dev/platform-experience-dev/ui-test-plan-agent` in the
+`insights` Vault mount (referenced by App Interface as
+`insights/secrets/insights-dev/platform-experience-dev/ui-test-plan-agent`).
+Provision the framework-team trigger URL as its `TEST_PLAN_SLACK_WEBHOOK_URL`
+field. Use the URL generated for the Slack Workflow Builder's “From a webhook”
+trigger. The template maps that secret key to the bot's `SLACK_WEBHOOK_URL`
+environment variable. The deterministic
+sender reads this variable and posts immediately when the workflow invokes it;
+it fills the message template in code and sends the rendered text as the
+Workflow Builder variable `text`. Configure the workflow to insert `text` in
+its Send a message step. No Slack app token or OAuth setup is needed by the
+agent. Do not put the trigger URL in this repository or pass it as a template
+parameter. Confirm the proxy permits HTTPS access to Slack before enabling
+notifications.
+
+The notification includes the MR, Jira issue, canonical test-plan path, and
+brief change reason. It does not include credentials, test-account identity,
+customer data, screenshots, or run findings. Per-team member routing is not
+part of the first rollout.
+
 ## Credential Secret
 
 Create a dedicated Vault-backed Kubernetes Secret in the same namespace as the
@@ -74,6 +99,18 @@ cannot be mounted directly by this agent. Provision the referenced App
 Interface Vault secret with the field mapping above. Keep the namespace's Vault
 version reference aligned if the secret is updated. Do not copy credential
 values into this repo, Jira, or model configuration.
+
+## Slack Secret rollout check
+
+Before enabling bot replicas, verify App Interface has synced the Secret in the target namespace and that `TEST_PLAN_SLACK_WEBHOOK_URL` exists, without printing its value:
+
+```bash
+oc get secret ui-test-agent-slack -n <target-namespace>
+oc get secret ui-test-agent-slack -n <target-namespace> \
+  -o go-template='{{if index .data "TEST_PLAN_SLACK_WEBHOOK_URL"}}key present{{else}}key missing{{end}}'
+```
+
+The deployment reference is required. Keep replicas at zero until both checks pass; a missing Secret or key prevents the bot container from starting.
 
 ## Deployment handoff
 

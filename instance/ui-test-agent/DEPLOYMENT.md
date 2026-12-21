@@ -68,6 +68,13 @@ brief change reason. It does not include credentials, test-account identity,
 customer data, screenshots, or run findings. Per-team member routing is not
 part of the first rollout.
 
+To retry from an existing completed Jira issue without creating another ticket,
+add the exact comment `/notify-test-plan !<MR_IID>` (for example,
+`/notify-test-plan !123`). On its next cycle, the agent verifies that MR belongs
+to `consoledot/architecture` and changes only files under `test-plans/`, then
+runs the same sender and records the outcome on the existing task. This sends a
+real message to the configured framework-team channel. The command does not
+rerun UI tests or create, update, or merge an MR.
 ## Credential Secret
 
 Create a dedicated Vault-backed Kubernetes Secret in the same namespace as the

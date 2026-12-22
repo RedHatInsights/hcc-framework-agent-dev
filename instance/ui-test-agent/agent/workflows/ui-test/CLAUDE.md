@@ -70,9 +70,11 @@ Destination: {destination_label}
 The named fields are saved in task metadata for retries. Do not compose or
 rewrite the Slack message. Pass the saved JSON payload to the deterministic
 sender, which validates the fields, fills the fixed plain-text template, and
-posts `{"text": "<rendered message>"}` to the
-configured Slack Workflow Builder trigger. Configure one text variable named
-`text` in that workflow and insert it into the workflow's Send a message step.
+calls the shared `slack-notify` helper through memory-server MCP. The helper
+uses a Jira/MR-specific deduplication key so another Slack event for the Jira
+issue cannot suppress this notification. The Workflow Builder trigger must
+define one text variable named `text` and insert it into the workflow's Send a
+message step.
 Invoke the sender with Bash:
 
 ```bash
@@ -83,11 +85,12 @@ Invoke the sender with Bash:
 SLACK_PAYLOAD
 ```
 
-The Workflow Builder trigger URL is read only from `SLACK_WEBHOOK_URL`; never include it in the
-command, payload, Jira, task memory, or logs. Send exactly one message this
-way. Do not include test data, account identities, customer information,
-screenshots, credentials, or run findings; the Jira report remains the source
-of truth for those details.
+The Workflow Builder trigger URL is read only from `SLACK_WEBHOOK_URL`; never
+include it in the command, payload, Jira, task memory, or logs. The shared
+helper sends through memory-server, so the bot pod does not POST directly to
+Slack. Send exactly one message this way. Do not include test data, account
+identities, customer information, screenshots, credentials, or run findings;
+the Jira report remains the source of truth for those details.
 
 Before sending, persist the MR URL/IID, `slack_notification_payload`, and
 `last_step="plan_mr_created"` in the Jira task. After successful delivery, persist

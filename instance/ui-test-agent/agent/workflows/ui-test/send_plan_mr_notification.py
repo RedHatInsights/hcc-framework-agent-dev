@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
 import sys
 import unicodedata
+from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 FIELDS = (
@@ -25,7 +26,7 @@ FIELDS = (
     "destination_label",
 )
 ALLOWED_WEBHOOK_HOSTS = {"hooks.slack.com", "hooks.slack-gov.com"}
-TIMEOUT_SECONDS = 15
+TIMEOUT_SECONDS = 30
 
 
 class NotificationError(ValueError):
@@ -122,36 +123,71 @@ def _webhook_url() -> str:
     return value
 
 
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
-        return None
-
-
 def send_notification(payload: dict[str, str]) -> None:
-    webhook_url = _webhook_url()
-    body = json.dumps({"text": render_message(payload)}, ensure_ascii=False).encode(
-        "utf-8"
-    )
-    request = Request(
-        webhook_url,
-        data=body,
-        headers={"Content-Type": "application/json; charset=utf-8"},
-        method="POST",
-    )
+    _webhook_url()
+    mr_path = urlsplit(payload["mr_url"]).path.rstrip("/")
+    mr_match = re.fullmatch(r".+/-/merge_requests/([1-9][0-9]*)", mr_path)
+    if not mr_match:
+        raise NotificationError("mr_url must identify a merge request")
 
+    notification_key = f"{payload['jira_issue_key']}:test-plan-mr:{mr_match.group(1)}"
+    workspace_root = Path(__file__).resolve().parents[5]
+    helper = workspace_root / ".claude/skills/slack-notify/slack_notify.py"
+    if not helper.is_file():
+        raise NotificationError("shared Slack notification helper is unavailable")
+
+    env = os.environ.copy()
+    env["SLACK_NOTIFY_MODE"] = "immediate"
     try:
-        with build_opener(_NoRedirect).open(
-            request, timeout=TIMEOUT_SECONDS
-        ) as response:
-            if response.status < 200 or response.status >= 300:
-                raise NotificationError(
-                    f"Slack webhook returned HTTP {response.status}"
-                )
-    except HTTPError as error:
-        raise NotificationError(f"Slack webhook returned HTTP {error.code}") from None
-    except (TimeoutError, URLError, OSError):
-        # Never include exception details: they can contain the secret webhook URL.
-        raise NotificationError("Slack webhook request failed") from None
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(helper),
+                notification_key,
+                "test_plan_mr",
+                render_message(payload),
+            ],
+            capture_output=True,
+            check=False,
+            env=env,
+            text=True,
+            timeout=TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise NotificationError("shared Slack notification helper failed") from None
+
+    if result.returncode != 0:
+        raise NotificationError("shared Slack notification helper failed")
+    try:
+        response = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        raise NotificationError(
+            "shared Slack notification helper returned invalid data"
+        ) from None
+
+    if isinstance(response, dict) and response.get("sent") is True:
+        return
+
+    reason = response.get("reason", "") if isinstance(response, dict) else ""
+    cooldown_prefix = (
+        f"Cooldown active — last test_plan_mr for {notification_key} sent "
+    )
+    if isinstance(reason, str) and reason.startswith(cooldown_prefix):
+        return
+    if isinstance(reason, str) and re.fullmatch(
+        r"Webhook returned HTTP [1-5][0-9]{2}", reason
+    ):
+        raise NotificationError(f"Slack delivery failed: {reason}")
+    if isinstance(reason, str) and re.fullmatch(
+        r"Webhook request failed \([A-Za-z]+\)", reason
+    ):
+        raise NotificationError(f"Slack delivery failed: {reason}")
+    if isinstance(reason, str) and reason in {
+        "SLACK_WEBHOOK_URL not set",
+        "SLACK_WEBHOOK_URL not configured",
+    }:
+        raise NotificationError("SLACK_WEBHOOK_URL is not configured")
+    raise NotificationError("Slack delivery failed; see memory-server logs")
 
 
 def main() -> int:

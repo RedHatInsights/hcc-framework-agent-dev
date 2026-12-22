@@ -45,23 +45,19 @@ code and phase.
 
 ## Slack notifications
 
-The UI-test workflow sends a Slack notification only when it creates a new
-test-plan MR. The bot reads `SLACK_WEBHOOK_URL` from the namespace Secret
-`ui-test-agent-slack`. App Interface syncs this Vault-backed secret from
+The UI-test workflow sends notifications through the shared `slack-notify`
+environment skill, which calls `bot-memory` MCP. The bot reads
+`SLACK_WEBHOOK_URL` from namespace Secret `ui-test-agent-slack`. App Interface
+syncs this Vault-backed secret from
 `secrets/insights-dev/platform-experience-dev/ui-test-plan-agent` in the
 `insights` Vault mount (referenced by App Interface as
 `insights/secrets/insights-dev/platform-experience-dev/ui-test-plan-agent`).
-Provision the framework-team trigger URL as its `TEST_PLAN_SLACK_WEBHOOK_URL`
-field. Use the URL generated for the Slack Workflow Builder's “From a webhook”
-trigger. The template maps that secret key to the bot's `SLACK_WEBHOOK_URL`
-environment variable. The deterministic
-sender reads this variable and posts immediately when the workflow invokes it;
-it fills the message template in code and sends the rendered text as the
-Workflow Builder variable `text`. Configure the workflow to insert `text` in
-its Send a message step. No Slack app token or OAuth setup is needed by the
-agent. Do not put the trigger URL in this repository or pass it as a template
-parameter. Confirm the proxy permits HTTPS access to Slack before enabling
-notifications.
+The dedicated key is `TEST_PLAN_SLACK_WEBHOOK_URL`; the deployment template
+maps it to `SLACK_WEBHOOK_URL`. Keep `SLACK_NOTIFY_MODE` set to `immediate`.
+Do not pass the webhook as a deployment parameter, POST to Slack directly, or
+put its value in this repository, Jira, task memory, or logs. The workflow
+skill handles delivery through the existing MCP path; no workflow-specific
+sender script is needed.
 
 The notification includes the MR, Jira issue, canonical test-plan path, and
 brief change reason. It does not include credentials, test-account identity,
@@ -72,9 +68,9 @@ To retry from an existing completed Jira issue without creating another ticket,
 add the exact comment `/notify-test-plan !<MR_IID>` (for example,
 `/notify-test-plan !123`). On its next cycle, the agent verifies that MR belongs
 to `consoledot/architecture` and changes only files under `test-plans/`, then
-runs the same sender and records the outcome on the existing task. This sends a
-real message to the configured framework-team channel. The command does not
-rerun UI tests or create, update, or merge an MR.
+uses the installed `slack-notify` skill and records the outcome on the existing
+task. This sends a real message to the configured framework-team channel. The
+command does not rerun UI tests or create, update, or merge an MR.
 ## Credential Secret
 
 Create a dedicated Vault-backed Kubernetes Secret in the same namespace as the

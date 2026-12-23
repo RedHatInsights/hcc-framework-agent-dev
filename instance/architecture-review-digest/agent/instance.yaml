@@ -1,0 +1,23 @@
+workflow: ./workflows/architecture-review-digest
+source: scheduled
+runtime: opencode
+provider: rehor-openai
+model: gpt-6-luna
+image:
+  repository: quay.io/redhat-services-prod/hcc-platex-services/hcc-framework-agent-dev
+  tag: latest
+env:
+  BOT_INSTANCE_ID: Architecture Test Plan Review Digest
+  BOT_LABEL: hcc-architecture-review-digest
+  BOT_CONFIG_PATH: instance/architecture-review-digest
+  BOT_EXECUTION_ENGINE: coordinator
+preflights: []
+schedule:
+  triggers:
+    - timezone: America/Chicago
+      start: "0 9 * * *"
+      end: "15 9 * * *"
+envs:
+  - slack
+claude_md:
+  strategy: append

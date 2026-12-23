@@ -1,0 +1,10 @@
+name: architecture-review-digest
+type: workflow
+description: Post a daily summary of open architecture test-plan merge requests to Slack
+
+preflight:
+  - 00-review-digest.py
+
+requires:
+  env_vars:
+    - SLACK_WEBHOOK_URL
